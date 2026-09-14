@@ -1,0 +1,152 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
+@import "@fontsource-variable/newsreader/opsz.css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  color-scheme: light;
+  --bg: oklch(0.992 0.002 255);
+  --bg-sidebar: oklch(0.967 0.004 255);
+  --bg-raised: oklch(1 0 0);
+  --bg-sunken: oklch(0.962 0.004 255);
+  --bg-hover: oklch(0.25 0.02 255 / 0.05);
+  --bg-active: oklch(0.25 0.02 255 / 0.085);
+  --bg-inverse: oklch(0.22 0.01 255);
+  --fg-inverse: oklch(0.985 0.002 255);
+  --border: oklch(0.25 0.02 255 / 0.1);
+  --border-strong: oklch(0.25 0.02 255 / 0.2);
+  --fg: oklch(0.2 0.01 255);
+  --fg-muted: oklch(0.43 0.012 255);
+  --fg-subtle: oklch(0.5 0.012 255);
+  --accent: oklch(0.55 0.19 257);
+  --accent-hover: oklch(0.5 0.19 257);
+  --accent-fg: oklch(0.99 0 0);
+  --accent-text: oklch(0.5 0.18 257);
+  --accent-soft: oklch(0.55 0.19 257 / 0.1);
+  --warn: oklch(0.74 0.16 70);
+  --warn-text: oklch(0.5 0.12 65);
+  --warn-soft: oklch(0.82 0.15 80 / 0.18);
+  --ok: oklch(0.62 0.15 150);
+  --ok-text: oklch(0.47 0.12 150);
+  --scrollbar: oklch(0.25 0.02 255 / 0.18);
+  --elev-btn: 0 0 0 1px var(--border-strong), 0 1px 2px oklch(0.2 0.02 255 / 0.06);
+  --elev-card: 0 0 0 1px var(--border), 0 1px 2px oklch(0.2 0.02 255 / 0.04), 0 2px 6px oklch(0.2 0.02 255 / 0.04);
+  --z-sticky: 10;
+  --z-overlay: 60;
+  --z-modal: 70;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: oklch(0.178 0.004 255);
+  --bg-sidebar: oklch(0.152 0.004 255);
+  --bg-raised: oklch(0.215 0.005 255);
+  --bg-sunken: oklch(0.148 0.004 255);
+  --bg-hover: oklch(0.98 0.005 255 / 0.05);
+  --bg-active: oklch(0.98 0.005 255 / 0.085);
+  --bg-inverse: oklch(0.95 0.003 255);
+  --fg-inverse: oklch(0.17 0.004 255);
+  --border: oklch(0.98 0.005 255 / 0.08);
+  --border-strong: oklch(0.98 0.005 255 / 0.15);
+  --fg: oklch(0.955 0.003 255);
+  --fg-muted: oklch(0.76 0.008 255);
+  --fg-subtle: oklch(0.66 0.009 255);
+  --accent: oklch(0.58 0.18 257);
+  --accent-hover: oklch(0.63 0.17 257);
+  --accent-fg: oklch(0.99 0 0);
+  --accent-text: oklch(0.76 0.12 252);
+  --accent-soft: oklch(0.62 0.17 257 / 0.16);
+  --warn: oklch(0.8 0.15 75);
+  --warn-text: oklch(0.83 0.13 80);
+  --warn-soft: oklch(0.8 0.15 75 / 0.12);
+  --ok: oklch(0.74 0.15 155);
+  --ok-text: oklch(0.8 0.13 155);
+  --scrollbar: oklch(0.98 0.005 255 / 0.16);
+  --elev-btn: 0 0 0 1px oklch(1 0 0 / 0.1), 0 1px 2px oklch(0 0 0 / 0.3);
+  --elev-card: 0 0 0 1px oklch(1 0 0 / 0.09), 0 1px 2px oklch(0 0 0 / 0.2), 0 2px 6px oklch(0 0 0 / 0.2);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-sidebar: var(--bg-sidebar);
+  --color-raised: var(--bg-raised);
+  --color-sunken: var(--bg-sunken);
+  --color-hover: var(--bg-hover);
+  --color-active: var(--bg-active);
+  --color-inverse: var(--bg-inverse);
+  --color-inverse-fg: var(--fg-inverse);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--fg-muted);
+  --color-subtle: var(--fg-subtle);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-warn: var(--warn);
+  --color-warn-text: var(--warn-text);
+  --color-warn-soft: var(--warn-soft);
+  --color-ok: var(--ok);
+  --color-ok-text: var(--ok-text);
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  --font-display: "Newsreader Variable", "Newsreader", "Iowan Old Style", Georgia, serif;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100dvh;
+  }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: color-mix(in oklch, var(--accent) 28%, transparent);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar) transparent;
+  }
+
+  kbd,
+  code {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

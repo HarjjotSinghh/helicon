@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="Helicon is a free, MIT-licensed desktop and web app for Meta's Muse Code CLI. Same Muse Code. Same subscription. Better interface."
+    />
+    <meta property="og:title" content="Helicon - Muse Code, without living in the terminal" />
+    <meta
+      property="og:description"
+      content="Open-source desktop and web client for Muse Code. Signed Windows installer, universal macOS DMG, your existing Muse plan."
+    />
+    <meta property="og:type" content="website" />
+    <title>Helicon - Muse Code, without living in the terminal</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      (function () {
+        var theme = "system";
+        try {
+          theme = localStorage.getItem("helicon.site.theme") || "system";
+        } catch (e) {}
+        var dark =
+          theme === "dark" ||
+          (theme !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
