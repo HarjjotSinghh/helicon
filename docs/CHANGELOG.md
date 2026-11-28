@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.23.7
+
+### Added
+
+- **Windows: Snap Layouts on the maximize button** ([#280](https://github.com/HarjjotSinghh/helicon/pull/280), closes [#268](https://github.com/HarjjotSinghh/helicon/issues/268)). Hovering maximize now opens the Windows 11 Snap Layouts flyout, and minimize and close show native tooltips. All three buttons keep working when the page is busy, and the window still resizes from its top-right corner. Thanks [@Janzstone](https://github.com/Janzstone).
+
 ## 0.23.6
 
 ### Changed
