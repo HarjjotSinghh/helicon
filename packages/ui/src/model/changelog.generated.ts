@@ -9,6 +9,10 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    "version": "0.23.7",
+    "body": "### Added\n\n- **Windows: Snap Layouts on the maximize button** ([#280](https://github.com/HarjjotSinghh/helicon/pull/280), closes [#268](https://github.com/HarjjotSinghh/helicon/issues/268)). Hovering maximize now opens the Windows 11 Snap Layouts flyout, and minimize and close show native tooltips. All three buttons keep working when the page is busy, and the window still resizes from its top-right corner. Thanks [@Janzstone](https://github.com/Janzstone)."
+  },
+  {
     "version": "0.23.6",
     "body": "### Changed\n\n- **Muse Code SDK 1.4.25** ([#282](https://github.com/HarjjotSinghh/helicon/pull/282), closes [#277](https://github.com/HarjjotSinghh/helicon/issues/277) and [#281](https://github.com/HarjjotSinghh/helicon/issues/281)), up from 1.4.23. Helicon is now tested against Muse Code 1.4.25. Nothing changes in the app."
   },
