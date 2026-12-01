@@ -1,6 +1,6 @@
 import { ArrowRight, ArrowUpRight, Code, Globe } from "@phosphor-icons/react/ssr";
 import type { ReactNode } from "react";
-import { RELEASES_URL, VSCODE_MARKETPLACE_URL } from "@/lib/site";
+import { AWAITO_DOWNLOAD_URL, RELEASES_URL, VSCODE_MARKETPLACE_URL } from "@/lib/site";
 import { TrackedLink } from "./tracked-link";
 import { buttonClass } from "./ui";
 
@@ -111,6 +111,21 @@ export function DownloadNextSteps({ os }: { os: InstallerOs }) {
           Get it from the latest GitHub release
         </a>
         .
+      </p>
+
+      <p className="mt-2 text-[13px] leading-relaxed text-pretty text-subtle">
+        Use other agents besides Muse?{" "}
+        <TrackedLink
+          href={AWAITO_DOWNLOAD_URL}
+          target="_blank"
+          rel="noopener"
+          placement={PLACEMENT}
+          eventLabel="Awaito"
+          className="text-accent-text hover:underline"
+        >
+          Awaito
+        </TrackedLink>
+        , from the same maker, keeps them all in one&nbsp;place.
       </p>
     </div>
   );

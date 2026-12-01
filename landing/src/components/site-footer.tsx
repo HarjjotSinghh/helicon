@@ -9,7 +9,7 @@ import {
 } from "@phosphor-icons/react/ssr";
 import type { ComponentType } from "react";
 import { LOCALE_INFO, localePath, translatedLocales } from "@/lib/i18n";
-import { ALTERNATIVETO_URL, ISSUES_URL, RELEASES_URL, REPO_URL } from "@/lib/site";
+import { ALTERNATIVETO_URL, AWAITO_FOOTER_URL, ISSUES_URL, RELEASES_URL, REPO_URL } from "@/lib/site";
 import { closingCta, type PageCopy } from "@/lib/copy";
 import { GitHubLogo } from "./os-logos";
 import { Logo, buttonClass } from "./ui";
@@ -219,24 +219,29 @@ const FEATURED_BADGES = [
  */
 const MAKER_PRODUCTS = [
   {
+    name: "Awaito",
+    href: AWAITO_FOOTER_URL,
+    blurb: "One place to run all your AI agents, whichever company makes\u00a0them.",
+  },
+  {
     name: "FixedLaunch",
     href: "https://fixedlaunch.com",
-    blurb: "A video of the bug and a written fix plan for a broken AI-built app.",
+    blurb: "A video of the bug and a written fix plan for a broken AI-built\u00a0app.",
   },
   {
     name: "Swoopcut",
     href: "https://swoopcut.com",
-    blurb: "Send a URL, get a launch-ready demo clip of your web app.",
+    blurb: "Send a URL, get a launch-ready demo clip of your web\u00a0app.",
   },
   {
     name: "Brio UI",
     href: "https://brioui.com",
-    blurb: "Interaction-first React components, one file each, for the parts every site needs.",
+    blurb: "Interaction-first React components, one file each, for the parts every site\u00a0needs.",
   },
   {
     name: "Launchday",
     href: "https://getlaunchday.com",
-    blurb: "Framer templates for SaaS, AI and dev-tool launches.",
+    blurb: "Framer templates for SaaS, AI and dev-tool launches, ready to make your\u00a0own.",
   },
 ];
 
@@ -244,7 +249,7 @@ function MakerProducts() {
   return (
     <nav aria-label="More from the maker" className="px-5 pb-12 sm:px-8 lg:px-12" data-reveal>
       <h2 className="text-[13px] font-semibold text-fg">More from the maker</h2>
-      <ul className="mt-3 grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
+      <ul className="mt-3 grid gap-x-8 gap-y-4 sm:grid-cols-3 lg:grid-cols-5">
         {MAKER_PRODUCTS.map((p) => (
           <li key={p.name}>
             <TrackedLink
@@ -262,7 +267,7 @@ function MakerProducts() {
                   className="size-3 text-subtle transition-transform duration-200 ease-out [@media(hover:hover)]:group-hover/maker:translate-x-0.5 [@media(hover:hover)]:group-hover/maker:-translate-y-0.5"
                 />
               </span>
-              <span className="mt-0.5 block max-w-[34ch] text-[14px] leading-relaxed text-subtle transition-colors [@media(hover:hover)]:group-hover/maker:text-muted">
+              <span className="mt-0.5 block max-w-[34ch] text-[14px] leading-relaxed text-pretty text-subtle transition-colors [@media(hover:hover)]:group-hover/maker:text-muted">
                 {p.blurb}
               </span>
             </TrackedLink>

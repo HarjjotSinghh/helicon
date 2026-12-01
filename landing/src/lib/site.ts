@@ -86,6 +86,10 @@ export const REPO_URL = "https://github.com/HarjjotSinghh/helicon";
 export const RELEASES_URL = `${REPO_URL}/releases/latest`;
 export const ISSUES_URL = `${REPO_URL}/issues`;
 /** The editor extension: one listing per registry. Cursor, Windsurf and Antigravity install from Open VSX. */
+/** Awaito, the maker's next app. UTM tags let its own analytics count visits from here; helicon.sh sends nothing extra. */
+const AWAITO_URL = "https://awaito.app/";
+export const AWAITO_FOOTER_URL = `${AWAITO_URL}?utm_source=helicon&utm_medium=site&utm_content=footer`;
+export const AWAITO_DOWNLOAD_URL = `${AWAITO_URL}?utm_source=helicon&utm_medium=site&utm_content=download`;
 export const VSCODE_MARKETPLACE_URL = "https://marketplace.visualstudio.com/items?itemName=harjjotsinghh.helicon";
 export const OPEN_VSX_URL = "https://open-vsx.org/extension/harjjotsinghh/helicon";
 export const PRODUCT_HUNT_URL = "https://www.producthunt.com/products/helicon";
