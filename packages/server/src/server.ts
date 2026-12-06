@@ -2946,7 +2946,7 @@ export class HeliconServer {
     }
     // Recover background activity from the latest workflow revisions on transcript load.
     // A live update or closure while the read was in flight wins over the snapshot.
-    if (live.workflowSeq === workflowSeqAtStart) {
+    if (events.length > 0 && live.workflowSeq === workflowSeqAtStart) {
       const workflows = truncated ? new Map(live.workflows) : new Map<string, WorkflowActivity>();
       for (const event of events) {
         if (event.method === "item/started" || event.method === "item/updated" || event.method === "item/completed") {
@@ -3770,13 +3770,15 @@ export class HeliconServer {
           this.maybeTitle(sessionId, item);
         }
         // A workflow can continue after the turn that launched it has completed.
-        const beforeWorkflows = runningWorkflowCount(live.workflows);
-        if (recordWorkflowItem(live.workflows, item)) {
-          live.workflowSeq += 1;
-          const count = runningWorkflowCount(live.workflows);
-          changed = count !== beforeWorkflows;
-          if (count > beforeWorkflows) {
-            this.wake(sessionId);
+        if (item?.["kind"] === "workflow") {
+          const beforeWorkflows = runningWorkflowCount(live.workflows);
+          if (recordWorkflowItem(live.workflows, item)) {
+            live.workflowSeq += 1;
+            const count = runningWorkflowCount(live.workflows);
+            changed = count !== beforeWorkflows;
+            if (count > beforeWorkflows) {
+              this.wake(sessionId);
+            }
           }
         }
         // A monitor is a `monitor` tool call that stays in progress while it watches; stopping it cancels the item.

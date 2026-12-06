@@ -597,6 +597,44 @@ describe("HeliconServer", () => {
     assert.equal((await read()).workflows, 0, "session closure clears background activity");
   });
 
+  it("restores workflow activity from transcript history without reviving finished runs", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    connection.replies.set("session/resume", { session: { sessionId: "s1", status: "idle", activeTurnId: null } });
+    const event = (n: number, itemId: string, status: string, revision: number) => ({
+      method: "item/updated",
+      params: {
+        sessionId: "s1", viewCursor: `v:${n}`, sourceRange: RANGE,
+        item: { itemId, kind: "workflow", turnId: "t1", status, revision },
+      },
+    });
+    const history = [
+      event(1, "finished", "inProgress", 1),
+      event(2, "finished", "completed", 2),
+      event(3, "active", "inProgress", 1),
+    ];
+    connection.replies.set("view/page", { events: history, nextCursor: null });
+    const { base } = await start(connection);
+    await send(base, "/api/sessions", { cwd: "/work/proj" });
+
+    const loaded = await send(base, "/api/sessions/s1/resume", {});
+    assert.equal(loaded.status, 200);
+    assert.equal(loaded.json.session.live.activeTurnId, null);
+    assert.equal(loaded.json.session.live.workflows, 1, "only the unfinished workflow is restored");
+
+    // A terminal live event received while reading history must win over the older snapshot.
+    connection.replies.set("view/page", () => {
+      connection.notify("item/completed", {
+        sessionId: "s1",
+        item: { itemId: "active", kind: "workflow", turnId: "t1", status: "cancelled", revision: 2 },
+      });
+      return { events: history, nextCursor: null };
+    });
+    const reloaded = await send(base, "/api/sessions/s1/resume", {});
+    assert.equal(reloaded.status, 200);
+    assert.equal(reloaded.json.session.live.workflows, 0, "a stale history read cannot restart a cancelled workflow");
+  });
+
   it("tracks live status and derives titles from the view stream", async () => {
     const connection = new FakeConnection();
     connection.replies.set("session/start", { session: { sessionId: "s1" } });
