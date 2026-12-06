@@ -135,4 +135,15 @@ describe("background tasks", () => {
     const fold: ThreadFold = applyEvents(base, events);
     assert.deepEqual(backgroundTasks(fold), ["a"]);
   });
+
+  it("does not keep a task running after its matching terminal receipt, even with a late stale row", () => {
+    const event = (item: MspItem): ViewEvent => ({ method: "item/updated", params: { item } });
+    const fold = applyEvents(emptyFold(), [
+      event({ itemId: "done", kind: "backgroundTerminalCompletion", status: "completed", revision: 1,
+        backgroundTerminalCompletion: { command: "npm test", output: "", outputTruncated: false, toolCallId: "c1", terminalStatus: "completed" } }),
+      event({ itemId: "a", kind: "toolCall", status: "inProgress", revision: 1, background: true, callId: "c1" }),
+      event({ itemId: "b", kind: "toolCall", status: "inProgress", revision: 1, background: true, callId: "c2" }),
+    ]);
+    assert.deepEqual(backgroundTasks(fold), ["b"]);
+  });
 });

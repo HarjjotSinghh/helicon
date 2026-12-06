@@ -561,6 +561,117 @@ describe("HeliconServer", () => {
     assert.equal(session.live.monitors, 0, "a closed session has nothing watching");
   });
 
+  it("counts running workflows independently of the foreground turn", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    const { base } = await start(connection);
+    await send(base, "/api/sessions", { cwd: "/work/proj" });
+    const read = async () => (await get(base, "/api/sessions")).sessions[0].live;
+    const workflow = (id: string, status: string, revision: number, paused = false) => ({
+      sessionId: "s1",
+      item: { itemId: id, kind: "workflow", turnId: "t1", workflowRunId: id, status, revision, paused },
+    });
+
+    connection.notify("turn/started", { sessionId: "s1", turnId: "t1", sourceRange: RANGE });
+    connection.notify("item/started", workflow("w1", "inProgress", 1));
+    connection.notify("turn/completed", { sessionId: "s1", turnId: "t1", terminal: "completed" });
+    assert.equal((await read()).activeTurnId, null);
+    assert.equal((await read()).workflows, 1);
+
+    connection.notify("item/updated", workflow("w1", "inProgress", 2, true));
+    assert.equal((await read()).workflows, 0, "paused is not running");
+    connection.notify("item/updated", workflow("w1", "inProgress", 3));
+    connection.notify("item/started", workflow("w2", "inProgress", 1));
+    assert.equal((await read()).workflows, 2);
+
+    connection.notify("item/completed", workflow("w1", "cancelled", 4));
+    connection.notify("item/updated", workflow("w1", "inProgress", 3));
+    assert.equal((await read()).workflows, 1, "an older update cannot resurrect a cancelled workflow");
+    connection.notify("item/completed", workflow("w2", "completed", 2));
+    assert.equal((await read()).workflows, 0);
+    connection.notify("item/started", workflow("w3", "inProgress", 1));
+    connection.notify("item/completed", workflow("w3", "failed", 2));
+    assert.equal((await read()).workflows, 0);
+    connection.notify("item/started", workflow("w4", "inProgress", 1));
+    connection.notify("session/closed", { sessionId: "s1" });
+    assert.equal((await read()).workflows, 0, "session closure clears background activity");
+  });
+
+  it("tracks background commands and standalone agents without counting monitors or stale foreground calls", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    const { base } = await start(connection);
+    await send(base, "/api/sessions", { cwd: "/work/proj" });
+    const read = async () => (await get(base, "/api/sessions")).sessions[0].live;
+    const update = (itemId: string, patch: Record<string, unknown>) => connection.notify("item/updated", {
+      sessionId: "s1", item: { itemId, kind: "toolCall", status: "inProgress", revision: 1, ...patch },
+    });
+    update("foreground", { background: false });
+    update("monitor", { background: true, tool: "monitor" });
+    update("owned", { kind: "subagent", workflowRunId: "w1" });
+    assert.equal((await read()).backgroundTasks, 0);
+    assert.equal((await read()).subagents, 0);
+    assert.equal((await read()).monitors, 1);
+
+    update("task", { background: true, callId: "c1" });
+    update("agent", { kind: "subagent", controlStatus: "running" });
+    connection.notify("turn/completed", { sessionId: "s1", turnId: "t1", terminal: "completed" });
+    assert.equal((await read()).backgroundTasks, 1);
+    assert.equal((await read()).subagents, 1);
+
+    update("receipt", { kind: "backgroundTerminalCompletion", status: "completed",
+      backgroundTerminalCompletion: { toolCallId: "c1", terminalStatus: "completed" } });
+    update("task", { background: true, callId: "c1", revision: 2 });
+    assert.equal((await read()).backgroundTasks, 0, "completion receipt wins over a stale running tool row");
+    update("other", { background: true, callId: "c2" });
+    assert.equal((await read()).backgroundTasks, 1, "unrelated tasks are unaffected");
+    update("other", { status: "cancelled", revision: 2 });
+    update("agent", { kind: "subagent", controlStatus: "resultReady", revision: 2 });
+    assert.equal((await read()).backgroundTasks, 0);
+    assert.equal((await read()).subagents, 0);
+    update("again", { background: true });
+    connection.notify("session/closed", { sessionId: "s1" });
+    assert.equal((await read()).backgroundTasks, 0);
+  });
+
+  it("restores workflow activity from transcript history without reviving finished runs", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    connection.replies.set("session/resume", { session: { sessionId: "s1", status: "idle", activeTurnId: null } });
+    const event = (n: number, itemId: string, status: string, revision: number) => ({
+      method: "item/updated",
+      params: {
+        sessionId: "s1", viewCursor: `v:${n}`, sourceRange: RANGE,
+        item: { itemId, kind: "workflow", turnId: "t1", status, revision },
+      },
+    });
+    const history = [
+      event(1, "finished", "inProgress", 1),
+      event(2, "finished", "completed", 2),
+      event(3, "active", "inProgress", 1),
+    ];
+    connection.replies.set("view/page", { events: history, nextCursor: null });
+    const { base } = await start(connection);
+    await send(base, "/api/sessions", { cwd: "/work/proj" });
+
+    const loaded = await send(base, "/api/sessions/s1/resume", {});
+    assert.equal(loaded.status, 200);
+    assert.equal(loaded.json.session.live.activeTurnId, null);
+    assert.equal(loaded.json.session.live.workflows, 1, "only the unfinished workflow is restored");
+
+    // A terminal live event received while reading history must win over the older snapshot.
+    connection.replies.set("view/page", () => {
+      connection.notify("item/completed", {
+        sessionId: "s1",
+        item: { itemId: "active", kind: "workflow", turnId: "t1", status: "cancelled", revision: 2 },
+      });
+      return { events: history, nextCursor: null };
+    });
+    const reloaded = await send(base, "/api/sessions/s1/resume", {});
+    assert.equal(reloaded.status, 200);
+    assert.equal(reloaded.json.session.live.workflows, 0, "a stale history read cannot restart a cancelled workflow");
+  });
+
   it("tracks live status and derives titles from the view stream", async () => {
     const connection = new FakeConnection();
     connection.replies.set("session/start", { session: { sessionId: "s1" } });
