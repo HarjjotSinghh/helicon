@@ -211,6 +211,43 @@ export interface GoalBlock {
   nextWork?: string;
 }
 
+interface WorkflowActivity {
+  revision: number;
+  status: string;
+  running: boolean;
+}
+
+/** The latest revision of each workflow is authoritative, even if an old event is replayed. */
+function recordWorkflowItem(workflows: Map<string, WorkflowActivity>, item: Record<string, unknown> | null): boolean {
+  if (!item || item["kind"] !== "workflow") {
+    return false;
+  }
+  const id = str(item["itemId"]);
+  const status = str(item["status"]);
+  const revision = num(item["revision"]) ?? 0;
+  if (!id || !status) {
+    return false;
+  }
+  const current = workflows.get(id);
+  if (current && current.revision !== 0 &&
+      (revision < current.revision ||
+       (revision === current.revision && !(current.status === "inProgress" && status !== "inProgress")))) {
+    return false;
+  }
+  workflows.set(id, { revision, status, running: status === "inProgress" && item["paused"] !== true });
+  return true;
+}
+
+function runningWorkflowCount(workflows: Map<string, WorkflowActivity>): number {
+  let count = 0;
+  for (const activity of workflows.values()) {
+    if (activity.running) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 interface LiveState {
   activeTurnId: string | null;
   turnStartedAt: string | null;
@@ -223,6 +260,9 @@ interface LiveState {
   goalSeq: number;
   /** Monitors the agent started that are still watching (a `monitor` tool call in progress), by item id. */
   monitors: Set<string>;
+  workflows: Map<string, WorkflowActivity>;
+  /** Guards transcript hydration against workflow events and closure during the read. */
+  workflowSeq: number;
 }
 
 export interface LiveView {
@@ -235,6 +275,8 @@ export interface LiveView {
   goal: GoalBlock | null;
   /** How many monitors are watching in the background; the thread can be idle while they do. */
   monitors: number;
+  /** Workflows still running after a foreground turn has ended. */
+  workflows: number;
 }
 
 /** A `session/goalChanged` goal: null clears it; undefined means the block is not a goal (no objective). */
@@ -2033,6 +2075,8 @@ export class HeliconServer {
         goal: null,
         goalSeq: 0,
         monitors: new Set(),
+        workflows: new Map(),
+        workflowSeq: 0,
       };
       this.live.set(sessionId, state);
     }
@@ -2053,6 +2097,7 @@ export class HeliconServer {
       lastError: state.lastError,
       goal: state.goal,
       monitors: state.monitors.size,
+      workflows: runningWorkflowCount(state.workflows),
     };
   }
 
@@ -2085,7 +2130,7 @@ export class HeliconServer {
 
   private isBusy(sessionId: string): boolean {
     const live = this.live.get(sessionId);
-    return Boolean(live && (live.activeTurnId || live.pendingApprovals.size > 0 || live.pendingInputs.size > 0));
+    return Boolean(live && (live.activeTurnId || live.pendingApprovals.size > 0 || live.pendingInputs.size > 0 || runningWorkflowCount(live.workflows) > 0));
   }
 
   /** New activity wakes a settled thread, and lifts a manual "keep active" so auto-settle can apply again. */
@@ -2817,7 +2862,9 @@ export class HeliconServer {
 
   private async loadTranscript(sessionId: string): Promise<Record<string, unknown>> {
     // A goal change can land while this load is in flight; history must not then write the older goal back.
-    const goalSeqAtStart = this.liveFor(sessionId).goalSeq;
+    const initialLive = this.liveFor(sessionId);
+    const goalSeqAtStart = initialLive.goalSeq;
+    const workflowSeqAtStart = initialLive.workflowSeq;
     const found = this.store.findSession(sessionId);
     const host = await this.hostFor(found?.cwd ?? "", found?.session.accountId ?? null);
     const manager = host.manager;
@@ -2896,6 +2943,20 @@ export class HeliconServer {
         live.goal = goal;
         break;
       }
+    }
+    // Recover background activity from the latest workflow revisions on transcript load.
+    // A live update or closure while the read was in flight wins over the snapshot.
+    if (live.workflowSeq === workflowSeqAtStart) {
+      const workflows = truncated ? new Map(live.workflows) : new Map<string, WorkflowActivity>();
+      for (const event of events) {
+        if (event.method === "item/started" || event.method === "item/updated" || event.method === "item/completed") {
+          recordWorkflowItem(workflows, asRecord(event.params["item"]));
+        } else if (event.method === "session/closed") {
+          workflows.clear();
+        }
+      }
+      live.workflows = workflows;
+      live.workflowSeq += 1;
     }
     this.emitStatus(sessionId);
 
@@ -3282,13 +3343,17 @@ export class HeliconServer {
       this.tail.forget(sessionId);
       this.effortApplied.delete(sessionId);
       const live = this.live.get(sessionId);
-      if (live && (live.activeTurnId || live.pendingApprovals.size || live.pendingInputs.size)) {
+      if (live) {
+        live.workflowSeq += 1;
+      }
+      if (live && (live.activeTurnId || live.pendingApprovals.size || live.pendingInputs.size || runningWorkflowCount(live.workflows) > 0)) {
         live.activeTurnId = null;
         live.turnStartedAt = null;
         live.pendingApprovals.clear();
         live.pendingInputs.clear();
         live.lastTerminal = "failed";
         live.lastError = lastError;
+        live.workflows.clear();
         this.emitStatus(sessionId);
       }
     }
@@ -3664,12 +3729,14 @@ export class HeliconServer {
         break;
       }
       case "session/closed": {
-        changed = live.activeTurnId !== null || live.pendingApprovals.size > 0 || live.pendingInputs.size > 0 || live.monitors.size > 0;
+        changed = live.activeTurnId !== null || live.pendingApprovals.size > 0 || live.pendingInputs.size > 0 || live.monitors.size > 0 || runningWorkflowCount(live.workflows) > 0;
         live.activeTurnId = null;
         live.turnStartedAt = null;
         live.pendingApprovals.clear();
         live.pendingInputs.clear();
         live.monitors.clear();
+        live.workflows.clear();
+        live.workflowSeq += 1;
         this.sessionHosts.delete(sessionId);
         this.tail.forget(sessionId);
         break;
@@ -3701,6 +3768,16 @@ export class HeliconServer {
         const item = asRecord(params["item"]);
         if (method === "item/completed" && item && item["kind"] === "userMessage") {
           this.maybeTitle(sessionId, item);
+        }
+        // A workflow can continue after the turn that launched it has completed.
+        const beforeWorkflows = runningWorkflowCount(live.workflows);
+        if (recordWorkflowItem(live.workflows, item)) {
+          live.workflowSeq += 1;
+          const count = runningWorkflowCount(live.workflows);
+          changed = count !== beforeWorkflows;
+          if (count > beforeWorkflows) {
+            this.wake(sessionId);
+          }
         }
         // A monitor is a `monitor` tool call that stays in progress while it watches; stopping it cancels the item.
         if (item && item["kind"] === "toolCall" && item["tool"] === "monitor") {

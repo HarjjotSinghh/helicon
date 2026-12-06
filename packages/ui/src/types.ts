@@ -41,6 +41,8 @@ export interface LiveView {
   goal?: Goal | null;
   /** Monitors still watching in the background, for threads the UI has not opened. Older servers leave it out. */
   monitors?: number;
+  /** Running workflows, including those deferred to the background. Older servers leave it out. */
+  workflows?: number;
 }
 
 export interface SessionSummary {

@@ -173,13 +173,26 @@ function sum(values: (number | null)[]): number | null {
   return known.length > 0 ? known.reduce((total, value) => total + value, 0) : null;
 }
 
+/** The same running predicate the workflow card uses, without constructing its detailed view. */
+export function isWorkflowRunning(item: MspItem): boolean {
+  return item.kind === "workflow" && item.status === "inProgress" && item["paused"] !== true;
+}
+
+/** A foreground turn can finish before its workflow does. */
+export function hasRunningWorkflow(fold: ThreadFold): boolean {
+  return !fold.closed && fold.order.some((id) => {
+    const item = fold.items.get(id);
+    return item !== undefined && isWorkflowRunning(item);
+  });
+}
+
 /** Everything the card and the sheet show, from one workflow item and the thread it sits in. */
 export function workflowView(item: MspItem, fold: ThreadFold | null): WorkflowView {
   const payload = reconciled(item.message);
   // The pause flag is only ever `true` or absent, and Muse clears it when the run resumes or ends.
   const open = item.status === "inProgress";
   const paused = open && item["paused"] === true;
-  const running = open && !paused;
+  const running = isWorkflowRunning(item);
   // A paused run's unreported agents have not finished either, so they get no outcome to inherit.
   const agents = agentsOf(item.children ?? [], payload, open ? null : item.status);
   const durations = agents.map((agent) => agent.durationMs);

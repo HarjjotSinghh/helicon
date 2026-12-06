@@ -561,6 +561,42 @@ describe("HeliconServer", () => {
     assert.equal(session.live.monitors, 0, "a closed session has nothing watching");
   });
 
+  it("counts running workflows independently of the foreground turn", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    const { base } = await start(connection);
+    await send(base, "/api/sessions", { cwd: "/work/proj" });
+    const read = async () => (await get(base, "/api/sessions")).sessions[0].live;
+    const workflow = (id: string, status: string, revision: number, paused = false) => ({
+      sessionId: "s1",
+      item: { itemId: id, kind: "workflow", turnId: "t1", workflowRunId: id, status, revision, paused },
+    });
+
+    connection.notify("turn/started", { sessionId: "s1", turnId: "t1", sourceRange: RANGE });
+    connection.notify("item/started", workflow("w1", "inProgress", 1));
+    connection.notify("turn/completed", { sessionId: "s1", turnId: "t1", terminal: "completed" });
+    assert.equal((await read()).activeTurnId, null);
+    assert.equal((await read()).workflows, 1);
+
+    connection.notify("item/updated", workflow("w1", "inProgress", 2, true));
+    assert.equal((await read()).workflows, 0, "paused is not running");
+    connection.notify("item/updated", workflow("w1", "inProgress", 3));
+    connection.notify("item/started", workflow("w2", "inProgress", 1));
+    assert.equal((await read()).workflows, 2);
+
+    connection.notify("item/completed", workflow("w1", "cancelled", 4));
+    connection.notify("item/updated", workflow("w1", "inProgress", 3));
+    assert.equal((await read()).workflows, 1, "an older update cannot resurrect a cancelled workflow");
+    connection.notify("item/completed", workflow("w2", "completed", 2));
+    assert.equal((await read()).workflows, 0);
+    connection.notify("item/started", workflow("w3", "inProgress", 1));
+    connection.notify("item/completed", workflow("w3", "failed", 2));
+    assert.equal((await read()).workflows, 0);
+    connection.notify("item/started", workflow("w4", "inProgress", 1));
+    connection.notify("session/closed", { sessionId: "s1" });
+    assert.equal((await read()).workflows, 0, "session closure clears background activity");
+  });
+
   it("tracks live status and derives titles from the view stream", async () => {
     const connection = new FakeConnection();
     connection.replies.set("session/start", { session: { sessionId: "s1" } });
