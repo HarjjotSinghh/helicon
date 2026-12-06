@@ -71,6 +71,34 @@ describe("threadStatus", () => {
     assert.equal(threadStatus(session("a", {}, { workflows: 0 }), { ...ctx, active: true }), "idle");
   });
 
+  it("counts confirmed background tasks and standalone subagents but not stale foreground or workflow-owned rows", () => {
+    const s = session("a");
+    const ctx = { baseline: BASE, active: true };
+    const item = (id: string, patch: Record<string, unknown>) => ({
+      method: "item/updated",
+      params: { item: { itemId: id, kind: "toolCall", status: "inProgress", revision: 1, ...patch } },
+    });
+    let fold = applyEvent(emptyFold(), item("old-foreground", { background: false }));
+    fold = applyEvent(fold, item("owned", { kind: "subagent", workflowRunId: "w1" }));
+    assert.equal(threadStatus(s, { ...ctx, fold }), "idle");
+    fold = applyEvent(fold, item("watch", { background: true, tool: "monitor" }));
+    assert.equal(threadStatus(s, { ...ctx, fold }), "watching");
+    fold = applyEvent(fold, item("task", { background: true, tool: "shell", callId: "call-1" }));
+    assert.equal(threadStatus(s, { ...ctx, fold }), "running");
+    fold = applyEvent(fold, item("receipt", {
+      kind: "backgroundTerminalCompletion", status: "completed",
+      backgroundTerminalCompletion: { toolCallId: "call-1", terminalStatus: "completed" },
+    }));
+    assert.equal(threadStatus(s, { ...ctx, fold }), "watching", "terminal receipt wins over stale tool row");
+    fold = applyEvent(fold, item("agent", { kind: "subagent", controlStatus: "running" }));
+    assert.equal(threadStatus(s, { ...ctx, fold }), "running");
+    fold = applyEvent(fold, item("agent", { kind: "subagent", controlStatus: "resultReady", revision: 2 }));
+    assert.equal(threadStatus(s, { ...ctx, fold }), "watching");
+    assert.equal(threadStatus(session("a", {}, { backgroundTasks: 1 }), ctx), "running");
+    assert.equal(threadStatus(session("a", {}, { subagents: 1 }), ctx), "running");
+    assert.equal(threadStatus(session("a", {}, { backgroundTasks: 1, pendingApprovals: 1 }), ctx), "approval");
+  });
+
   it("uses the authoritative workflow count even if the cached transcript is stale", () => {
     const fold = applyEvent(emptyFold(), {
       method: "item/started",

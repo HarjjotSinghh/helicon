@@ -186,6 +186,18 @@ export function hasRunningWorkflow(fold: ThreadFold): boolean {
   });
 }
 
+/** Workflow-owned agents are counted by the workflow itself; their rows can outlive it. */
+export function hasRunningStandaloneSubagent(fold: ThreadFold): boolean {
+  return !fold.closed && fold.order.some((id) => {
+    const item = fold.items.get(id);
+    if (item?.kind !== "subagent" || item.workflowRunId) {
+      return false;
+    }
+    const control = item.controlStatus;
+    return control ? control === "running" || control === "starting" : item.status === "inProgress";
+  });
+}
+
 /** Everything the card and the sheet show, from one workflow item and the thread it sits in. */
 export function workflowView(item: MspItem, fold: ThreadFold | null): WorkflowView {
   const payload = reconciled(item.message);

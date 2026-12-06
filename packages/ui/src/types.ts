@@ -43,6 +43,9 @@ export interface LiveView {
   monitors?: number;
   /** Running workflows, including those deferred to the background. Older servers leave it out. */
   workflows?: number;
+  /** Background tool calls other than monitors, and standalone subagents. */
+  backgroundTasks?: number;
+  subagents?: number;
 }
 
 export interface SessionSummary {

@@ -1,7 +1,8 @@
 import type { ProjectView, SessionSummary } from "../types.js";
 import type { ThreadFold } from "./fold.js";
 import { activeMonitors } from "./monitor.js";
-import { hasRunningWorkflow } from "./workflow.js";
+import { hasRunningStandaloneSubagent, hasRunningWorkflow } from "./workflow.js";
+import { hasRunningBackgroundTask } from "./plan.js";
 
 /** What a thread needs from the user right now, most urgent first. */
 export type ThreadStatus = "approval" | "input" | "running" | "failed" | "unread" | "watching" | "idle";
@@ -57,7 +58,13 @@ export function threadStatus(session: SessionSummary, ctx: StatusContext): Threa
   const workflowRunning = session.live?.workflows !== undefined
     ? session.live.workflows > 0
     : Boolean(fold && hasRunningWorkflow(fold));
-  if (running || workflowRunning) {
+  const taskRunning = session.live?.backgroundTasks !== undefined
+    ? session.live.backgroundTasks > 0
+    : Boolean(fold && hasRunningBackgroundTask(fold));
+  const subagentRunning = session.live?.subagents !== undefined
+    ? session.live.subagents > 0
+    : Boolean(fold && hasRunningStandaloneSubagent(fold));
+  if (running || workflowRunning || taskRunning || subagentRunning) {
     return "running";
   }
   // A monitor keeps watching after the turn ends; say so rather than calling the thread idle.

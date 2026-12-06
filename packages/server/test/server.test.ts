@@ -597,6 +597,43 @@ describe("HeliconServer", () => {
     assert.equal((await read()).workflows, 0, "session closure clears background activity");
   });
 
+  it("tracks background commands and standalone agents without counting monitors or stale foreground calls", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    const { base } = await start(connection);
+    await send(base, "/api/sessions", { cwd: "/work/proj" });
+    const read = async () => (await get(base, "/api/sessions")).sessions[0].live;
+    const update = (itemId: string, patch: Record<string, unknown>) => connection.notify("item/updated", {
+      sessionId: "s1", item: { itemId, kind: "toolCall", status: "inProgress", revision: 1, ...patch },
+    });
+    update("foreground", { background: false });
+    update("monitor", { background: true, tool: "monitor" });
+    update("owned", { kind: "subagent", workflowRunId: "w1" });
+    assert.equal((await read()).backgroundTasks, 0);
+    assert.equal((await read()).subagents, 0);
+    assert.equal((await read()).monitors, 1);
+
+    update("task", { background: true, callId: "c1" });
+    update("agent", { kind: "subagent", controlStatus: "running" });
+    connection.notify("turn/completed", { sessionId: "s1", turnId: "t1", terminal: "completed" });
+    assert.equal((await read()).backgroundTasks, 1);
+    assert.equal((await read()).subagents, 1);
+
+    update("receipt", { kind: "backgroundTerminalCompletion", status: "completed",
+      backgroundTerminalCompletion: { toolCallId: "c1", terminalStatus: "completed" } });
+    update("task", { background: true, callId: "c1", revision: 2 });
+    assert.equal((await read()).backgroundTasks, 0, "completion receipt wins over a stale running tool row");
+    update("other", { background: true, callId: "c2" });
+    assert.equal((await read()).backgroundTasks, 1, "unrelated tasks are unaffected");
+    update("other", { status: "cancelled", revision: 2 });
+    update("agent", { kind: "subagent", controlStatus: "resultReady", revision: 2 });
+    assert.equal((await read()).backgroundTasks, 0);
+    assert.equal((await read()).subagents, 0);
+    update("again", { background: true });
+    connection.notify("session/closed", { sessionId: "s1" });
+    assert.equal((await read()).backgroundTasks, 0);
+  });
+
   it("restores workflow activity from transcript history without reviving finished runs", async () => {
     const connection = new FakeConnection();
     connection.replies.set("session/start", { session: { sessionId: "s1" } });

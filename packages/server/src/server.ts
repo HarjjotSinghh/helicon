@@ -211,16 +211,51 @@ export interface GoalBlock {
   nextWork?: string;
 }
 
-interface WorkflowActivity {
+type ActivityKind = "workflow" | "task" | "subagent";
+
+interface BackgroundItem {
+  kind: ActivityKind;
   revision: number;
   status: string;
   running: boolean;
+  callId: string | null;
 }
 
-/** The latest revision of each workflow is authoritative, even if an old event is replayed. */
-function recordWorkflowItem(workflows: Map<string, WorkflowActivity>, item: Record<string, unknown> | null): boolean {
-  if (!item || item["kind"] !== "workflow") {
+interface BackgroundActivity {
+  items: Map<string, BackgroundItem>;
+  finishedCalls: Set<string>;
+}
+
+function emptyBackgroundActivity(previous?: BackgroundActivity): BackgroundActivity {
+  return { items: new Map(previous?.items), finishedCalls: new Set(previous?.finishedCalls) };
+}
+
+function isBackgroundItem(activity: BackgroundActivity, item: Record<string, unknown> | null): boolean {
+  if (!item) {
     return false;
+  }
+  const kind = item["kind"];
+  return kind === "workflow" || kind === "backgroundTerminalCompletion" ||
+    (kind === "subagent" && !str(item["workflowRunId"])) ||
+    (kind === "toolCall" && item["tool"] !== "monitor" &&
+      (item["background"] === true || activity.items.has(str(item["itemId"]) ?? "")));
+}
+
+/** Only explicit background work counts. A historical foreground call may be missing its ending. */
+function recordBackgroundItem(activity: BackgroundActivity, item: Record<string, unknown> | null): boolean {
+  if (!item || !isBackgroundItem(activity, item)) {
+    return false;
+  }
+  if (item["kind"] === "backgroundTerminalCompletion") {
+    const completion = asRecord(item["backgroundTerminalCompletion"]);
+    const callId = str(completion?.["toolCallId"]);
+    const terminal = str(completion?.["terminalStatus"]);
+    if (!callId || !terminal || !["completed", "failed", "cancelled", "timedOut", "rejected"].includes(terminal) ||
+        activity.finishedCalls.has(callId)) {
+      return false;
+    }
+    activity.finishedCalls.add(callId);
+    return true;
   }
   const id = str(item["itemId"]);
   const status = str(item["status"]);
@@ -228,24 +263,41 @@ function recordWorkflowItem(workflows: Map<string, WorkflowActivity>, item: Reco
   if (!id || !status) {
     return false;
   }
-  const current = workflows.get(id);
+  const current = activity.items.get(id);
   if (current && current.revision !== 0 &&
       (revision < current.revision ||
        (revision === current.revision && !(current.status === "inProgress" && status !== "inProgress")))) {
     return false;
   }
-  workflows.set(id, { revision, status, running: status === "inProgress" && item["paused"] !== true });
+  const kind = item["kind"] === "workflow" ? "workflow" : item["kind"] === "subagent" ? "subagent" : "task";
+  const control = str(item["controlStatus"]);
+  const running = kind === "workflow" ? status === "inProgress" && item["paused"] !== true :
+    kind === "subagent" ? (control ? control === "running" || control === "starting" : status === "inProgress") :
+      status === "inProgress" && item["background"] === true;
+  activity.items.set(id, { kind, revision, status, running, callId: str(item["callId"]) ?? current?.callId ?? null });
   return true;
 }
 
-function runningWorkflowCount(workflows: Map<string, WorkflowActivity>): number {
-  let count = 0;
-  for (const activity of workflows.values()) {
-    if (activity.running) {
-      count += 1;
+function backgroundCounts(activity: BackgroundActivity): { workflows: number; backgroundTasks: number; subagents: number } {
+  const counts = { workflows: 0, backgroundTasks: 0, subagents: 0 };
+  for (const item of activity.items.values()) {
+    if (!item.running || (item.kind === "task" && item.callId && activity.finishedCalls.has(item.callId))) {
+      continue;
+    }
+    if (item.kind === "workflow") {
+      counts.workflows += 1;
+    } else if (item.kind === "task") {
+      counts.backgroundTasks += 1;
+    } else {
+      counts.subagents += 1;
     }
   }
-  return count;
+  return counts;
+}
+
+function runningBackgroundCount(activity: BackgroundActivity): number {
+  const counts = backgroundCounts(activity);
+  return counts.workflows + counts.backgroundTasks + counts.subagents;
 }
 
 interface LiveState {
@@ -260,9 +312,9 @@ interface LiveState {
   goalSeq: number;
   /** Monitors the agent started that are still watching (a `monitor` tool call in progress), by item id. */
   monitors: Set<string>;
-  workflows: Map<string, WorkflowActivity>;
-  /** Guards transcript hydration against workflow events and closure during the read. */
-  workflowSeq: number;
+  background: BackgroundActivity;
+  /** Guards transcript hydration against background activity events and closure during the read. */
+  backgroundSeq: number;
 }
 
 export interface LiveView {
@@ -277,6 +329,8 @@ export interface LiveView {
   monitors: number;
   /** Workflows still running after a foreground turn has ended. */
   workflows: number;
+  backgroundTasks: number;
+  subagents: number;
 }
 
 /** A `session/goalChanged` goal: null clears it; undefined means the block is not a goal (no objective). */
@@ -2075,8 +2129,8 @@ export class HeliconServer {
         goal: null,
         goalSeq: 0,
         monitors: new Set(),
-        workflows: new Map(),
-        workflowSeq: 0,
+        background: emptyBackgroundActivity(),
+        backgroundSeq: 0,
       };
       this.live.set(sessionId, state);
     }
@@ -2097,7 +2151,7 @@ export class HeliconServer {
       lastError: state.lastError,
       goal: state.goal,
       monitors: state.monitors.size,
-      workflows: runningWorkflowCount(state.workflows),
+      ...backgroundCounts(state.background),
     };
   }
 
@@ -2130,7 +2184,7 @@ export class HeliconServer {
 
   private isBusy(sessionId: string): boolean {
     const live = this.live.get(sessionId);
-    return Boolean(live && (live.activeTurnId || live.pendingApprovals.size > 0 || live.pendingInputs.size > 0 || runningWorkflowCount(live.workflows) > 0));
+    return Boolean(live && (live.activeTurnId || live.pendingApprovals.size > 0 || live.pendingInputs.size > 0 || runningBackgroundCount(live.background) > 0));
   }
 
   /** New activity wakes a settled thread, and lifts a manual "keep active" so auto-settle can apply again. */
@@ -2864,7 +2918,7 @@ export class HeliconServer {
     // A goal change can land while this load is in flight; history must not then write the older goal back.
     const initialLive = this.liveFor(sessionId);
     const goalSeqAtStart = initialLive.goalSeq;
-    const workflowSeqAtStart = initialLive.workflowSeq;
+    const backgroundSeqAtStart = initialLive.backgroundSeq;
     const found = this.store.findSession(sessionId);
     const host = await this.hostFor(found?.cwd ?? "", found?.session.accountId ?? null);
     const manager = host.manager;
@@ -2944,19 +2998,19 @@ export class HeliconServer {
         break;
       }
     }
-    // Recover background activity from the latest workflow revisions on transcript load.
+    // Recover background activity from the latest item revisions on transcript load.
     // A live update or closure while the read was in flight wins over the snapshot.
-    if (events.length > 0 && live.workflowSeq === workflowSeqAtStart) {
-      const workflows = truncated ? new Map(live.workflows) : new Map<string, WorkflowActivity>();
+    if (events.length > 0 && live.backgroundSeq === backgroundSeqAtStart) {
+      let background = emptyBackgroundActivity(truncated ? live.background : undefined);
       for (const event of events) {
         if (event.method === "item/started" || event.method === "item/updated" || event.method === "item/completed") {
-          recordWorkflowItem(workflows, asRecord(event.params["item"]));
+          recordBackgroundItem(background, asRecord(event.params["item"]));
         } else if (event.method === "session/closed") {
-          workflows.clear();
+          background = emptyBackgroundActivity();
         }
       }
-      live.workflows = workflows;
-      live.workflowSeq += 1;
+      live.background = background;
+      live.backgroundSeq += 1;
     }
     this.emitStatus(sessionId);
 
@@ -3343,17 +3397,18 @@ export class HeliconServer {
       this.tail.forget(sessionId);
       this.effortApplied.delete(sessionId);
       const live = this.live.get(sessionId);
+      const backgroundRunning = live ? runningBackgroundCount(live.background) > 0 : false;
       if (live) {
-        live.workflowSeq += 1;
+        live.backgroundSeq += 1;
+        live.background = emptyBackgroundActivity();
       }
-      if (live && (live.activeTurnId || live.pendingApprovals.size || live.pendingInputs.size || runningWorkflowCount(live.workflows) > 0)) {
+      if (live && (live.activeTurnId || live.pendingApprovals.size || live.pendingInputs.size || backgroundRunning)) {
         live.activeTurnId = null;
         live.turnStartedAt = null;
         live.pendingApprovals.clear();
         live.pendingInputs.clear();
         live.lastTerminal = "failed";
         live.lastError = lastError;
-        live.workflows.clear();
         this.emitStatus(sessionId);
       }
     }
@@ -3729,14 +3784,14 @@ export class HeliconServer {
         break;
       }
       case "session/closed": {
-        changed = live.activeTurnId !== null || live.pendingApprovals.size > 0 || live.pendingInputs.size > 0 || live.monitors.size > 0 || runningWorkflowCount(live.workflows) > 0;
+        changed = live.activeTurnId !== null || live.pendingApprovals.size > 0 || live.pendingInputs.size > 0 || live.monitors.size > 0 || runningBackgroundCount(live.background) > 0;
         live.activeTurnId = null;
         live.turnStartedAt = null;
         live.pendingApprovals.clear();
         live.pendingInputs.clear();
         live.monitors.clear();
-        live.workflows.clear();
-        live.workflowSeq += 1;
+        live.background = emptyBackgroundActivity();
+        live.backgroundSeq += 1;
         this.sessionHosts.delete(sessionId);
         this.tail.forget(sessionId);
         break;
@@ -3769,14 +3824,14 @@ export class HeliconServer {
         if (method === "item/completed" && item && item["kind"] === "userMessage") {
           this.maybeTitle(sessionId, item);
         }
-        // A workflow can continue after the turn that launched it has completed.
-        if (item?.["kind"] === "workflow") {
-          const beforeWorkflows = runningWorkflowCount(live.workflows);
-          if (recordWorkflowItem(live.workflows, item)) {
-            live.workflowSeq += 1;
-            const count = runningWorkflowCount(live.workflows);
-            changed = count !== beforeWorkflows;
-            if (count > beforeWorkflows) {
+        // Background work can continue after the turn that launched it has completed.
+        if (isBackgroundItem(live.background, item)) {
+          const before = backgroundCounts(live.background);
+          if (recordBackgroundItem(live.background, item)) {
+            live.backgroundSeq += 1;
+            const after = backgroundCounts(live.background);
+            changed = before.workflows !== after.workflows || before.backgroundTasks !== after.backgroundTasks || before.subagents !== after.subagents;
+            if (after.workflows + after.backgroundTasks + after.subagents > before.workflows + before.backgroundTasks + before.subagents) {
               this.wake(sessionId);
             }
           }
