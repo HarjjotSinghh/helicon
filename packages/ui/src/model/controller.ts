@@ -49,6 +49,8 @@ import {
 import {
   FILES_WIDTH_MAX,
   FILES_WIDTH_MIN,
+  SIDEBAR_WIDTH_MAX,
+  SIDEBAR_WIDTH_MIN,
   Store,
   ZOOM_MAX,
   ZOOM_MIN,
@@ -3257,7 +3259,7 @@ export class HeliconController {
   }
 
   setSidebarWidth(width: number): void {
-    this.setPrefs({ sidebarWidth: Math.round(Math.min(480, Math.max(220, width))) });
+    this.setPrefs({ sidebarWidth: Math.round(Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, width))) });
   }
 
   toggleProjectCollapsed(cwd: string): void {
