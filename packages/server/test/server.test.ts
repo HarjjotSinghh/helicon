@@ -2782,7 +2782,11 @@ describe("wire helpers", () => {
       port: addr.port,
       host: "127.0.0.1",
       dataDir: ":memory:",
-      aonia: fakeAonia(new FakeConnection()),
+      platform: "linux",
+      musePath: "muse",
+      hostFactory: fakeFactory(new FakeConnection()),
+      exec: async () => ({ stdout: "", exitCode: 127 }),
+      tailTiming: { tickMs: 3_600_000 },
     });
     try {
       await assert.rejects(
