@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { AttachmentView, OutgoingAttachment } from "../../types.js";
 import type { EchoAttachment } from "../../model/fold.js";
 import { cn } from "../ui/primitives.js";
+import { formatFileSize } from "../../model/files.js";
 
 /** A file the user attached but has not sent yet: bytes ready for the wire, plus a local preview. */
 export interface PendingFile {
@@ -132,16 +133,6 @@ export function toPreview(file: PendingFile): EchoAttachment {
   return { name: file.name, mediaType: file.mediaType, kind: file.kind, url: file.url };
 }
 
-export function formatSize(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${Math.round(bytes / 1024)} KB`;
-  }
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
 /** What the composer shows for the files waiting to go with the next message. */
 export function AttachmentTray(props: { files: PendingFile[]; onRemove: (id: string) => void }) {
   const [zoom, setZoom] = useState<PendingFile | null>(null);
@@ -167,7 +158,7 @@ export function AttachmentTray(props: { files: PendingFile[]; onRemove: (id: str
                 <FileTextIcon size={15} className="shrink-0 text-subtle" />
                 <div className="min-w-0">
                   <p className="truncate text-xs font-medium text-fg">{file.name}</p>
-                  <p className="text-2xs text-subtle">{formatSize(file.size)}</p>
+                  <p className="text-2xs text-subtle">{formatFileSize(file.size)}</p>
                 </div>
               </div>
             )}
