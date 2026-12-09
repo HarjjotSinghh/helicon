@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
