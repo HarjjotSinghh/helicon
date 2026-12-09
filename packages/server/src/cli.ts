@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseRuntimePreference } from "@helicon/daemon";
@@ -16,8 +16,9 @@ function usage(): string {
     "  --allow-origin <o>  browser origin allowed to connect from another site (repeatable)",
     "  --frame-ancestor <o>  extra page origin allowed to frame the UI, beyond the editor extension (repeatable)",
     "  --distro <name>   WSL distro for muse on Windows (default: HELICON_WSL_DISTRO, else WSL's default)",
-    "  --runtime <mode>  Windows only: native, wsl, or auto (default; native Muse once installed)",
+    "  --runtime <mode>  Windows only: native, wsl, or auto (default; native Muse once installed) (or HELICON_MUSE_RUNTIME)",
     "  --muse <path>     explicit muse binary path",
+    "  -v, --version     print version and exit",
   ].join("\n");
 }
 
@@ -44,6 +45,11 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   if (argv.includes("--help") || argv.includes("-h")) {
     process.stdout.write(usage() + "\n");
+    return;
+  }
+  if (argv.includes("--version") || argv.includes("-v")) {
+    const pkg = JSON.parse(readFileSync(join(__dirname, "../../package.json"), "utf8")) as { version?: string };
+    process.stdout.write(`${pkg.version ?? "unknown"}\n`);
     return;
   }
   const { HeliconServer } = await import("./server.js");
