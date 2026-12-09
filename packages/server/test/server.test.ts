@@ -2772,4 +2772,26 @@ describe("wire helpers", () => {
     assert.equal(normalizeIso("nope"), undefined);
     assert.equal(normalizeIso(42), undefined);
   });
+
+  it("rejects listen() with EADDRINUSE when the port is already in use", async () => {
+    const net = await import("node:net");
+    const blocker = net.createServer();
+    await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));
+    const addr = blocker.address() as { port: number };
+    const server = new HeliconServer({
+      port: addr.port,
+      host: "127.0.0.1",
+      dataDir: ":memory:",
+      aonia: fakeAonia(new FakeConnection()),
+    });
+    try {
+      await assert.rejects(
+        () => server.listen(),
+        (err: NodeJS.ErrnoException) => err.code === "EADDRINUSE",
+      );
+    } finally {
+      await server.close().catch(() => {});
+      await new Promise<void>((resolve) => blocker.close(() => resolve()));
+    }
+  });
 });

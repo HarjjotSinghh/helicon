@@ -74,6 +74,15 @@ async function main(): Promise<void> {
 }
 
 void main().catch((error) => {
-  process.stderr.write(`helicon-server failed: ${String(error)}\n`);
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  if (code === "EADDRINUSE") {
+    const portRaw = flagValue(process.argv.slice(2), "--port");
+    const port = portRaw ? Number.parseInt(portRaw, 10) : 3127;
+    process.stderr.write(
+      `helicon-server failed: port ${port} is already in use; pass --port 0 to pick a free one, or another port\n`,
+    );
+  } else {
+    process.stderr.write(`helicon-server failed: ${String(error)}\n`);
+  }
   process.exit(1);
 });
