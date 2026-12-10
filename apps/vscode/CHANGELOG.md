@@ -2,6 +2,10 @@
 
 The extension ships the same Helicon as the desktop app. Full notes for every version: [helicon.sh/changelog](https://helicon.sh/changelog).
 
+## 0.23.8
+
+- Keyboard and screen reader fixes in the composer and command palette, one file size format, and Muse Code SDK 1.4.28 (#294, #295, #296, #307).
+
 ## 0.23.7
 
 - Windows desktop app change only (Snap Layouts on maximize); no change to the extension (#280).
