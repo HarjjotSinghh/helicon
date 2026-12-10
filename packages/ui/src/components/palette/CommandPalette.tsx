@@ -4,7 +4,7 @@ import { useMemo, type ReactNode } from "react";
 import { useApp, useController, useNow } from "../../app/context.js";
 import { useImeGuard } from "../../app/ime.js";
 import { basename, relativeTime } from "../../model/format.js";
-import { threadStatus } from "../../model/status.js";
+import { STATUS_LABEL, threadStatus } from "../../model/status.js";
 import { Modal } from "../ui/overlays.js";
 import { MOD, NEW_THREAD_KEYS, Shortcut } from "../ui/primitives.js";
 import { StatusGlyph } from "../ui/StatusGlyph.js";
@@ -141,11 +141,12 @@ export function CommandPalette() {
                     key={session.sessionId}
                     value={`${session.title} ${session.sessionId}`}
                     keywords={[basename(session.cwd)]}
-                    icon={status === "idle" ? <span className="size-[7px] rounded-full bg-line-strong" /> : <StatusGlyph status={status} />}
+                    icon={status === "idle" ? <span aria-hidden="true" className="size-[7px] rounded-full bg-line-strong" /> : <StatusGlyph status={status} />}
                     onSelect={() => run(() => controller.openThread(session.sessionId))}
                     hint={relativeTime(session.activityAt, now)}
                   >
                     <span className="truncate">{session.title}</span>
+                    <span className="sr-only">, {STATUS_LABEL[status]}</span>
                     {session.sandboxDisabled === true ? (
                       <span title="Sandbox off" className="flex shrink-0 items-center gap-1 text-warn-text">
                         <ShieldSlashIcon size={12} aria-hidden="true" />
