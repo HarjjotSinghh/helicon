@@ -1,19 +1,6 @@
 import { useState, type FormEvent } from "react";
+import { asOrigin } from "./origin.js";
 import { currentDaemon, setDaemon } from "./webClient.js";
-
-/** Trims a typed origin into something fetchable, or null when it is not a URL at all. */
-function asOrigin(value: string): string | null {
-  const text = value.trim().replace(/\/$/, "");
-  if (!text) {
-    return "";
-  }
-  try {
-    const parsed = new URL(text);
-    return `${parsed.protocol}//${parsed.host}`;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Where a browser points itself at a daemon on another machine. The token is checked here before it
