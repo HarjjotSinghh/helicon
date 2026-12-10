@@ -2,6 +2,7 @@ import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAonia } from "@harjjotsinghh/aonia";
@@ -2771,5 +2772,30 @@ describe("wire helpers", () => {
     assert.equal(normalizeIso("2026-09-11T12:35:42.947855Z"), "2026-09-11T12:35:42.947Z");
     assert.equal(normalizeIso("nope"), undefined);
     assert.equal(normalizeIso(42), undefined);
+  });
+
+  it("rejects listen() with EADDRINUSE when the port is already in use", async () => {
+    const blocker = createNetServer();
+    await new Promise<void>((resolve, reject) => {
+      blocker.once("error", reject);
+      blocker.listen(0, "127.0.0.1", () => resolve());
+    });
+    const addr = blocker.address();
+    assert.ok(addr && typeof addr === "object");
+    const server = new HeliconServer({
+      port: addr.port,
+      host: "127.0.0.1",
+      dataDir: ":memory:",
+      aonia: createAonia(),
+    });
+    try {
+      await assert.rejects(
+        () => server.listen(),
+        (err: NodeJS.ErrnoException) => err.code === "EADDRINUSE",
+      );
+    } finally {
+      await server.close().catch(() => undefined);
+      await new Promise<void>((resolve) => blocker.close(() => resolve()));
+    }
   });
 });

@@ -124,6 +124,9 @@ export interface Prefs {
   preYolo: { defaultMode: ApprovalMode; threads: Record<string, ApprovalMode | null> } | null;
 }
 
+export const SIDEBAR_WIDTH_MIN = 220;
+export const SIDEBAR_WIDTH_MAX = 480;
+
 export const DEFAULT_FILES_WIDTH = 480;
 export const FILES_WIDTH_MIN = 320;
 export const FILES_WIDTH_MAX = 1200;
@@ -371,7 +374,7 @@ export function revivePrefs(raw: unknown, fallback: Prefs): Prefs {
   return {
     groupBy: pick("groupBy", (v) => v === "project" || v === "status"),
     theme: pick("theme", (v) => v === "system" || v === "light" || v === "dark"),
-    sidebarWidth: pick("sidebarWidth", (v) => typeof v === "number" && v >= 220 && v <= 480),
+    sidebarWidth: pick("sidebarWidth", (v) => typeof v === "number" && v >= SIDEBAR_WIDTH_MIN && v <= SIDEBAR_WIDTH_MAX),
     sidebarCollapsed: pick("sidebarCollapsed", (v) => typeof v === "boolean"),
     collapsedProjects: pick("collapsedProjects", (v) => Array.isArray(v) && v.every((x) => typeof x === "string")),
     openShelves: pick("openShelves", (v) => Array.isArray(v) && v.every((x) => typeof x === "string")),
