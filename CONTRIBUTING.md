@@ -21,6 +21,7 @@ git clone https://github.com/<you>/helicon && cd helicon
 nvm use
 npm install
 npm run build --workspace @helicon/daemon --workspace @helicon/ui --workspace @helicon/server
+npm install --workspace @helicon/server # link helicon-server now that dist/src/cli.js exists
 ```
 
 ### Work on the UI without Muse (demo mode)

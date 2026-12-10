@@ -156,6 +156,7 @@ Prereqs (source builds and the web app only - the desktop installers bundle Node
 ```bash
 npm install
 npm run build --workspace @helicon/daemon --workspace @helicon/ui --workspace @helicon/server
+npm install --workspace @helicon/server # link helicon-server now that dist/src/cli.js exists
 npm run build --workspace @helicon/web
 
 # Web app (serves the built UI plus the API on :3127)
