@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.23.8
+
+### Changed
+
+- **Muse Code SDK 1.4.28** ([#307](https://github.com/HarjjotSinghh/helicon/pull/307), closes [#291](https://github.com/HarjjotSinghh/helicon/issues/291) and [#292](https://github.com/HarjjotSinghh/helicon/issues/292)), up from 1.4.25. Helicon is now tested against Muse Code 1.4.28. Nothing changes in the app.
+- **One file size format everywhere** ([#294](https://github.com/HarjjotSinghh/helicon/pull/294), closes [#69](https://github.com/HarjjotSinghh/helicon/issues/69)). Attachments and trimmed tool output now show sizes the same way the Files panel does, so files under 10 KB get one decimal place.
+
+### Fixed
+
+- **The Attach files button is reachable by keyboard** ([#296](https://github.com/HarjjotSinghh/helicon/pull/296), closes [#65](https://github.com/HarjjotSinghh/helicon/issues/65)). Tab now lands on it and shows a focus ring.
+- **Screen readers hear each thread's status in the command palette** ([#295](https://github.com/HarjjotSinghh/helicon/pull/295), closes [#67](https://github.com/HarjjotSinghh/helicon/issues/67)), the same way the sidebar reads it.
+- **Web app: the Connect form accepts an address without `http://`** ([#297](https://github.com/HarjjotSinghh/helicon/pull/297), closes [#63](https://github.com/HarjjotSinghh/helicon/issues/63)). `192.168.1.5:3127` now works as typed.
+- **helicon-server from a source build** ([#306](https://github.com/HarjjotSinghh/helicon/pull/306), [#298](https://github.com/HarjjotSinghh/helicon/pull/298), [#299](https://github.com/HarjjotSinghh/helicon/pull/299), closes [#60](https://github.com/HarjjotSinghh/helicon/issues/60), [#62](https://github.com/HarjjotSinghh/helicon/issues/62) and [#61](https://github.com/HarjjotSinghh/helicon/issues/61)). The `helicon-server` command links and runs again, a port that is already taken gives a one-line error instead of a stack trace, and `--version` prints the version. `--help` also lists `HELICON_MUSE_RUNTIME`.
+
+Thanks [@kartikbhai23](https://github.com/kartikbhai23) for every change above except the SDK bump, plus new tests for the app's settings store ([#293](https://github.com/HarjjotSinghh/helicon/pull/293)).
+
 ## 0.23.7
 
 ### Added
