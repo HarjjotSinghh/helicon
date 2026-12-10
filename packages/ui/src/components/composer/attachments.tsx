@@ -251,7 +251,7 @@ export function AttachButton(props: { onFiles: (files: FileList) => void; disabl
   return (
     <label
       className={cn(
-        "inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted transition-colors duration-100 hover:bg-hover hover:text-fg",
+        "inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted transition-colors duration-100 hover:bg-hover hover:text-fg focus-within:ring-2 focus-within:ring-accent",
         props.disabled && "pointer-events-none opacity-50",
       )}
     >
@@ -260,7 +260,7 @@ export function AttachButton(props: { onFiles: (files: FileList) => void; disabl
       <input
         type="file"
         multiple
-        className="hidden"
+        className="sr-only"
         disabled={props.disabled}
         onChange={(event) => {
           if (event.currentTarget.files?.length) {
