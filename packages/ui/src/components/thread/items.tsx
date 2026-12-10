@@ -2,7 +2,7 @@ import { ArrowLineDownIcon, EyeIcon, ArrowsInIcon, CaretRightIcon, ChatCircleDot
 import { Popover } from "radix-ui";
 import { memo, useMemo, useRef, useState, type ReactNode } from "react";
 import { useApp, useController } from "../../app/context.js";
-import { fileTarget } from "../../model/files.js";
+import { fileTarget, formatFileSize } from "../../model/files.js";
 import {
   basename,
   describeTool,
@@ -204,9 +204,9 @@ export function OutputBlock(props: { text: string; truncated?: boolean; label?: 
             {error ? (
               <span className="text-danger-text">{error}</span>
             ) : full ? (
-              `Showing the first ${formatBytes(full.next)}${total ? ` of ${formatBytes(total)}` : ""}.`
+              `Showing the first ${formatFileSize(full.next)}${total ? ` of ${formatFileSize(total)}` : ""}.`
             ) : stored ? (
-              `Output was trimmed here${total ? `; the full log is ${formatBytes(total)}` : ""}.`
+              `Output was trimmed here${total ? `; the full log is ${formatFileSize(total)}` : ""}.`
             ) : (
               "Output was trimmed here; the full log is in the Muse session."
             )}
@@ -220,16 +220,6 @@ export function OutputBlock(props: { text: string; truncated?: boolean; label?: 
       ) : null}
     </div>
   );
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${Math.round(bytes / 1024)} KB`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /** The stored-output handle on an item, when its view was truncated and Muse kept the rest. */
