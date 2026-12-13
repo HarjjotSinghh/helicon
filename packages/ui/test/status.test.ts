@@ -39,6 +39,76 @@ describe("threadStatus", () => {
     assert.equal(threadStatus(session("a", {}, { activeTurnId: "t" }), ctx), "running");
   });
 
+  it("keeps a thread working after its foreground turn finishes while a workflow runs", () => {
+    const s = session("a");
+    const ctx = { baseline: BASE, active: true };
+    const workflow = (status: string, revision: number, paused = false) => ({
+      method: "item/updated",
+      params: { item: { itemId: "w1", kind: "workflow", turnId: "t", status, revision, paused } },
+    });
+    let fold = applyEvent(emptyFold(), { method: "turn/started", params: { turnId: "t" } });
+    fold = applyEvent(fold, workflow("inProgress", 1));
+    fold = applyEvent(fold, { method: "turn/completed", params: { turnId: "t", terminal: "completed" } });
+    assert.equal(fold.activeTurnId, null);
+    assert.equal(threadStatus(s, { ...ctx, fold }), "running");
+    fold = applyEvent(fold, workflow("inProgress", 2, true));
+    assert.equal(threadStatus(s, { ...ctx, fold }), "idle");
+    fold = applyEvent(fold, workflow("inProgress", 3));
+    assert.equal(threadStatus(s, { ...ctx, fold }), "running");
+    for (const terminal of ["completed", "cancelled", "failed"]) {
+      const ended = applyEvent(fold, workflow(terminal, 4));
+      assert.equal(threadStatus(s, { ...ctx, fold: ended }), "idle", terminal);
+    }
+    const closed = applyEvent(fold, { method: "session/closed", params: {} });
+    assert.equal(threadStatus(s, { ...ctx, fold: closed }), "idle");
+  });
+
+  it("shows background workflow status without a loaded transcript and preserves request priority", () => {
+    const ctx = { baseline: BASE, active: false };
+    assert.equal(threadStatus(session("a", {}, { workflows: 2 }), ctx), "running");
+    assert.equal(threadStatus(session("a", {}, { workflows: 2, pendingInputs: 1 }), ctx), "input");
+    assert.equal(threadStatus(session("a", {}, { workflows: 2, pendingApprovals: 1 }), ctx), "approval");
+    assert.equal(threadStatus(session("a", {}, { workflows: 0 }), { ...ctx, active: true }), "idle");
+  });
+
+  it("counts confirmed background tasks and standalone subagents but not stale foreground or workflow-owned rows", () => {
+    const s = session("a");
+    const ctx = { baseline: BASE, active: true };
+    const item = (id: string, patch: Record<string, unknown>) => ({
+      method: "item/updated",
+      params: { item: { itemId: id, kind: "toolCall", status: "inProgress", revision: 1, ...patch } },
+    });
+    let fold = applyEvent(emptyFold(), item("old-foreground", { background: false }));
+    fold = applyEvent(fold, item("owned", { kind: "subagent", workflowRunId: "w1" }));
+    assert.equal(threadStatus(s, { ...ctx, fold }), "idle");
+    fold = applyEvent(fold, item("watch", { background: true, tool: "monitor" }));
+    assert.equal(threadStatus(s, { ...ctx, fold }), "watching");
+    fold = applyEvent(fold, item("task", { background: true, tool: "shell", callId: "call-1" }));
+    assert.equal(threadStatus(s, { ...ctx, fold }), "running");
+    fold = applyEvent(fold, item("receipt", {
+      kind: "backgroundTerminalCompletion", status: "completed",
+      backgroundTerminalCompletion: { toolCallId: "call-1", terminalStatus: "completed" },
+    }));
+    assert.equal(threadStatus(s, { ...ctx, fold }), "watching", "terminal receipt wins over stale tool row");
+    fold = applyEvent(fold, item("agent", { kind: "subagent", controlStatus: "running" }));
+    assert.equal(threadStatus(s, { ...ctx, fold }), "running");
+    fold = applyEvent(fold, item("agent", { kind: "subagent", controlStatus: "resultReady", revision: 2 }));
+    assert.equal(threadStatus(s, { ...ctx, fold }), "watching");
+    assert.equal(threadStatus(session("a", {}, { backgroundTasks: 1 }), ctx), "running");
+    assert.equal(threadStatus(session("a", {}, { subagents: 1 }), ctx), "running");
+    assert.equal(threadStatus(session("a", {}, { backgroundTasks: 1, pendingApprovals: 1 }), ctx), "approval");
+  });
+
+  it("uses the authoritative workflow count even if the cached transcript is stale", () => {
+    const fold = applyEvent(emptyFold(), {
+      method: "item/started",
+      params: { item: { itemId: "w1", kind: "workflow", status: "inProgress", revision: 1 } },
+    });
+    const ctx = { fold, baseline: BASE, active: true };
+    assert.equal(threadStatus(session("a", {}, { workflows: 0 }), ctx), "idle");
+    assert.equal(threadStatus(session("a", {}, { workflows: 1 }), { ...ctx, fold: emptyFold() }), "running");
+  });
+
   it("marks finished work unread until the user has seen it", () => {
     const s = session("a", {}, { lastTerminal: "completed" });
     assert.equal(threadStatus(s, { baseline: BASE, active: false }), "unread");

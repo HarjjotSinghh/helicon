@@ -105,12 +105,29 @@ export function planView(usage: PlanUsage | null, now: number): PlanView | null 
 
 /** Tool calls in a thread still running in the background, which `task/stopAll` would stop. */
 export function backgroundTasks(fold: ThreadFold): string[] {
+  if (fold.closed) {
+    return [];
+  }
+  const finishedCalls = new Set<string>();
+  for (const id of fold.order) {
+    const item = fold.items.get(id);
+    const done = item?.kind === "backgroundTerminalCompletion" ? item.backgroundTerminalCompletion : undefined;
+    if (done?.toolCallId && ["completed", "failed", "cancelled", "timedOut", "rejected"].includes(done.terminalStatus)) {
+      finishedCalls.add(done.toolCallId);
+    }
+  }
   const ids: string[] = [];
   for (const id of fold.order) {
     const item = fold.items.get(id);
-    if (item?.kind === "toolCall" && item.background === true && item.status === "inProgress") {
+    if (item?.kind === "toolCall" && item.background === true && item.status === "inProgress" &&
+        !(item.callId && finishedCalls.has(item.callId))) {
       ids.push(id);
     }
   }
   return ids;
+}
+
+/** Monitors have their own Watching status, not Working. */
+export function hasRunningBackgroundTask(fold: ThreadFold): boolean {
+  return backgroundTasks(fold).some((id) => fold.items.get(id)?.tool !== "monitor");
 }
