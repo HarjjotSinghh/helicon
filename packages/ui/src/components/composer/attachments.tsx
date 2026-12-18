@@ -45,6 +45,47 @@ async function measure(url: string): Promise<{ width: number; height: number } |
 
 let fileSeq = 0;
 
+/**
+ * Collects pasted files from the clipboard. Browsers on Wayland (Omarchy) and
+ * "copy image" flows often leave `files` empty while the image sits in `items`,
+ * so both are read; anything that is not a file is left for text handling.
+ */
+export function filesFromClipboard(data: Pick<DataTransfer, "files" | "items"> | null | undefined): File[] {
+  if (!data) {
+    return [];
+  }
+  // The same image often shows up twice as two different File objects: once in
+  // `files` and once via `items`. They compare unequal, so dedupe by identity.
+  const out: File[] = [];
+  const seen = new Set<string>();
+  const take = (file: File): void => {
+    const key = `${file.name}|${file.type}|${file.size}|${file.lastModified}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(file);
+    }
+  };
+  if (data.files?.length) {
+    for (const file of Array.from(data.files)) {
+      take(file);
+    }
+  }
+  try {
+    for (const item of Array.from(data.items ?? [])) {
+      if (item.kind !== "file") {
+        continue;
+      }
+      const file = item.getAsFile();
+      if (file) {
+        take(file);
+      }
+    }
+  } catch {
+    /* items access is best effort; files above already cover the common case */
+  }
+  return out;
+}
+
 /** Reads dropped, pasted or picked files into what the composer holds until the message is sent. */
 export async function readFiles(files: Iterable<File>): Promise<PendingFile[]> {
   const out: PendingFile[] = [];
