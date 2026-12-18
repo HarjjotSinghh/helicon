@@ -37,12 +37,19 @@ describe("paste from clipboard", () => {
   });
 
   it("keeps one copy when files and items hold the same image", () => {
-    // Chromium exposes the paste both ways as two distinct File objects.
+    // Chromium exposes the paste both ways as two distinct File objects, and
+    // the two reads can straddle a millisecond boundary, so timestamps differ.
     const viaFiles = new File(["bytes"], "image.png", { type: "image/png", lastModified: 42 });
-    const viaItems = new File(["bytes"], "image.png", { type: "image/png", lastModified: 42 });
+    const viaItems = new File(["bytes"], "image.png", { type: "image/png", lastModified: 43 });
     assert.notEqual(viaFiles, viaItems);
     const clip = clipboard([viaFiles], [{ kind: "file", getAsFile: () => viaItems }]);
     assert.deepEqual(filesFromClipboard(clip), [viaFiles]);
+  });
+
+  it("preserves same-named files within one source", () => {
+    const a = new File(["red"], "report.txt", { type: "text/plain", lastModified: 7 });
+    const b = new File(["blu"], "report.txt", { type: "text/plain", lastModified: 7 });
+    assert.deepEqual(filesFromClipboard(clipboard([a, b])), [a, b]);
   });
 
   it("takes nothing when the clipboard holds neither", () => {

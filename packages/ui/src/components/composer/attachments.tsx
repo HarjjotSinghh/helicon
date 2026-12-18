@@ -55,29 +55,20 @@ export function filesFromClipboard(data: Pick<DataTransfer, "files" | "items"> |
     return [];
   }
   // The same image often shows up twice as two different File objects: once in
-  // `files` and once via `items`. They compare unequal, so dedupe by identity.
-  const out: File[] = [];
-  const seen = new Set<string>();
-  const take = (file: File): void => {
-    const key = `${file.name}|${file.type}|${file.size}|${file.lastModified}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      out.push(file);
-    }
-  };
-  if (data.files?.length) {
-    for (const file of Array.from(data.files)) {
-      take(file);
-    }
-  }
+  // `files` and once via `items`. Entries within one source are always kept;
+  // only an item repeating a file is suppressed, matched without the timestamp
+  // since the two reads can straddle a millisecond boundary.
+  const out: File[] = [...(data.files ?? [])];
+  const keyOf = (file: File): string => `${file.name}|${file.type}|${file.size}`;
+  const fileKeys = new Set(out.map(keyOf));
   try {
     for (const item of Array.from(data.items ?? [])) {
       if (item.kind !== "file") {
         continue;
       }
       const file = item.getAsFile();
-      if (file) {
-        take(file);
+      if (file && !fileKeys.has(keyOf(file))) {
+        out.push(file);
       }
     }
   } catch {
