@@ -593,7 +593,7 @@ function AccountBadge({ accountId }: { accountId: string | null }) {
   if (!accountId || !account) return null;
   return (
     <span
-      title={`Account: ${account.name}`}
+      aria-label={account.name ? `Account: ${account.name}` : undefined}
       className="max-w-[7rem] shrink-0 truncate rounded bg-active px-1 py-px text-2xs font-medium text-muted"
     >
       {account.name}
@@ -655,33 +655,34 @@ export const ThreadRow = memo(
               }}
             />
           ) : (
-            <button
-              type="button"
-              onClick={() => controller.openThread(session.sessionId)}
-              onDoubleClick={() => setRenaming(true)}
-              aria-current={props.active ? "page" : undefined}
-              title={session.title}
-              className="min-w-0 flex-1 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-offset-[-2px] focus-visible:after:outline-accent focus-visible:after:outline"
-            >
-              <span
-                className={cn(
-                  "flex min-w-0 items-center gap-1.5 text-sm",
-                  props.settled ? "text-subtle" : emphasized ? "text-fg" : "text-muted",
-                  status === "unread" && !props.settled && "font-medium",
-                )}
+            <Tip label={session.title} side="right">
+              <button
+                type="button"
+                onClick={() => controller.openThread(session.sessionId)}
+                onDoubleClick={() => setRenaming(true)}
+                aria-current={props.active ? "page" : undefined}
+                className="min-w-0 flex-1 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-offset-[-2px] focus-visible:after:outline-accent focus-visible:after:outline"
               >
-                {session.sandboxDisabled === true ? (
-                  <span title="Sandbox off" className="flex shrink-0 text-warn-text">
-                    <ShieldSlashIcon size={12} aria-hidden="true" />
-                  </span>
-                ) : null}
-                <AccountBadge accountId={session.accountId} />
-                <span className="min-w-0 flex-1 truncate">{session.title}</span>
-                {session.pinned ? <PushPinIcon size={11} className="shrink-0 text-subtle" aria-hidden="true" /> : null}
-              </span>
-              {props.settled ? null : <RowMeta session={session} showProject={props.showProject} />}
-              <span className="sr-only">{`, ${STATUS_LABEL[status]}${props.entry.nested ? ", side chat" : ""}${session.pinned ? ", pinned" : ""}${session.sandboxDisabled === true ? ", sandbox off" : ""}${session.accountId ? ", using a separate account" : ""}`}</span>
-            </button>
+                <span
+                  className={cn(
+                    "flex min-w-0 items-center gap-1.5 text-sm",
+                    props.settled ? "text-subtle" : emphasized ? "text-fg" : "text-muted",
+                    status === "unread" && !props.settled && "font-medium",
+                  )}
+                >
+                  {session.sandboxDisabled === true ? (
+                    <span className="flex shrink-0 text-warn-text">
+                      <ShieldSlashIcon size={12} aria-hidden="true" />
+                    </span>
+                  ) : null}
+                  <AccountBadge accountId={session.accountId} />
+                  <span className="min-w-0 flex-1 truncate">{session.title}</span>
+                  {session.pinned ? <PushPinIcon size={11} className="shrink-0 text-subtle" aria-hidden="true" /> : null}
+                </span>
+                {props.settled ? null : <RowMeta session={session} showProject={props.showProject} />}
+                <span className="sr-only">{`, ${STATUS_LABEL[status]}${props.entry.nested ? ", side chat" : ""}${session.pinned ? ", pinned" : ""}${session.sandboxDisabled === true ? ", sandbox off" : ""}${session.accountId ? ", using a separate account" : ""}`}</span>
+              </button>
+            </Tip>
           )}
           {renaming ? null : (
             <>
