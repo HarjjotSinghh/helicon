@@ -12,7 +12,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { AttachButton, AttachmentTray, readFiles, restoreFiles, toOutgoing, toPreview, type PendingFile } from "./attachments.js";
+import { AttachButton, AttachmentTray, filesFromClipboard, readFiles, restoreFiles, toOutgoing, toPreview, type PendingFile } from "./attachments.js";
 import { CostMeter } from "./CostPanel.js";
 import { resolveSteer } from "./keys.js";
 import { Popover, Slider, Switch } from "radix-ui";
@@ -386,9 +386,10 @@ export function Composer(props: ComposerProps) {
       }}
       onPaste={(event) => {
         // Only take over the paste when the clipboard actually holds files; pasted text stays text.
-        if (event.clipboardData?.files?.length) {
+        const pasted = filesFromClipboard(event.clipboardData);
+        if (pasted.length) {
           event.preventDefault();
-          addFiles(Array.from(event.clipboardData.files));
+          addFiles(pasted);
         }
       }}
       onDragOver={(event) => {

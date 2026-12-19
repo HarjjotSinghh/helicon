@@ -2467,7 +2467,7 @@ export class HeliconServer {
       origin: "helicon",
       // The fork carries its source's name until the user renames it.
       title: `${found.session.title} (fork)`,
-      titleSource: "auto",
+      titleSource: found.session.titleSource === "generated" ? "generated" : "auto",
       modelId: raw ? str(raw["modelId"]) : found.session.modelId,
       turnCount: num(raw?.["turnCount"]),
       createdAt: normalizeIso(raw?.["createdAt"]),
@@ -2497,7 +2497,7 @@ export class HeliconServer {
       origin: "helicon",
       // A side chat of a side chat keeps one suffix, not "(side chat) (side chat)".
       title: `${found.session.title.replace(/ \(side chat\)$/, "")} (side chat)`,
-      titleSource: "auto",
+      titleSource: found.session.titleSource === "generated" ? "generated" : "auto",
       modelId: raw ? str(raw["modelId"]) : found.session.modelId,
       createdAt: normalizeIso(raw?.["createdAt"]),
       sandboxDisabled: found.session.sandboxDisabled,
@@ -2998,17 +2998,23 @@ export class HeliconServer {
       }
       const project = this.store.upsertProject(root);
       const existing = this.store.getSession(sessionId);
-      // Muse names its own sessions, and that name is what the user sees in the CLI, so it wins here too.
-      // Only a title the user typed in Helicon outranks it. MSP `title` is just the first-prompt echo,
-      // so it is only a fallback, sanitized like any other derived title.
-      const keepOurs = existing?.titleSource === "user";
+      // A session carries two names: the short `name` (what `/name` addresses) and the long
+      // `title` Muse set. When the short name is one of Muse's auto-generated slugs it says
+      // nothing, so the long title is what shows; a short name someone chose still wins over
+      // the echo. Either way it is a starting point, never the last word: a title the user
+      // typed, or one Helicon's own upgrade wrote, outranks both, and the rank check in
+      // recordSession backs that up on rediscovery.
+      const keepOurs = existing?.titleSource === "user" || existing?.titleSource === "generated";
       const mspName = keepOurs ? null : firstString(session, ["name"]);
       const mspTitle = keepOurs ? null : firstString(session, ["title"]);
-      const echoTitle = mspName ? null : mspTitle ? deriveTitle(mspTitle) : null;
-      // The echo is a fallback for threads seen here first, never an update: it must not clobber
-      // a title a past upgrade wrote, or every discovery would revert it and spend another call.
-      const takeEcho = echoTitle !== null && (!existing || existing.titleSource === "placeholder" || existing.title === echoTitle);
-      const title = mspName ?? (takeEcho ? echoTitle : null);
+      const longTitle = mspTitle ? deriveTitle(mspTitle) : null;
+      const looksAutoNamed = mspName !== null && /^[a-z]+(?:-[a-z]+)+$/.test(mspName);
+      const takeLong =
+        longTitle !== null &&
+        (mspName === null || looksAutoNamed) &&
+        (!existing || existing.titleSource === "placeholder" || existing.titleSource === "auto");
+      const takeMspName = !takeLong && mspName !== null && (!existing || existing.titleSource === "placeholder" || existing.titleSource === "auto");
+      const title = takeLong ? longTitle : takeMspName ? mspName : null;
       const stored = this.store.recordSession({
         id: sessionId,
         projectId: project.id,
@@ -3039,16 +3045,13 @@ export class HeliconServer {
         this.wake(sessionId);
         current = this.store.getSession(sessionId) ?? stored;
       }
-      if (mspName) {
-        // A Muse-selected name is never upgraded, even if an echo here owed an attempt.
-        this.titleUpgradePending.delete(sessionId);
-      }
-      // A stored echo still owes one LLM attempt; anything Muse named, the user typed, with a call
-      // already in flight, or a past upgrade already replaced no longer qualifies, even across restarts.
+      // A stored echo, long title, or short name still owes one LLM attempt; anything the user
+      // typed, with a call already in flight, or a past upgrade already replaced no longer qualifies,
+      // even across restarts.
       const needsUpgrade =
         !this.titleUpgradeActive.has(sessionId) &&
         (stored.titleSource === "placeholder" ||
-          (stored.titleSource === "auto" && echoTitle !== null && stored.title === echoTitle));
+          (stored.titleSource === "auto" && (mspName !== null || longTitle !== null)));
       if (needsUpgrade && backfill < TITLE_BACKFILL_LIMIT) {
         backfill += 1;
         this.titleUpgradePending.add(sessionId);
@@ -3084,8 +3087,10 @@ export class HeliconServer {
         if (current.titleSource !== "placeholder" && !this.titleUpgradePending.has(sessionId)) {
           continue;
         }
-        const host = await this.hostFor("");
-        const page = await host.manager.pageView(sessionId, { direction: "forward", limit: 30 });
+        // Page through the host that loaded the session: only it has a view to page, and the
+        // default host may be one that never loaded it (and would fail or page the wrong place).
+        const manager = await this.managerForSession(sessionId);
+        const page = await manager.pageView(sessionId, { direction: "forward", limit: 30 });
         if (this.closed) {
           return;
         }
@@ -3177,7 +3182,7 @@ export class HeliconServer {
     if (!current || current.titleSource !== "auto" || current.title !== expectedTitle) {
       return;
     }
-    this.store.updateSession(sessionId, { title, titleSource: "auto" });
+    this.store.updateSession(sessionId, { title, titleSource: "generated" });
     await this.renameInMuse(sessionId, title);
     this.sessionsChanged();
   }
@@ -3884,15 +3889,18 @@ export class HeliconServer {
     return { usage: this.planUsage, byAccount: Object.fromEntries(this.planUsageByAccount) };
   }
 
-  /** Muse named or renamed the session, here or in another client; the newest name wins, and a typed title stays typed. */
+  /** Muse named or renamed the session, here or in another client. A typed title stays typed and a
+   * title Helicon generated stands; anything else takes the Muse name for now, but an owed Helicon
+   * upgrade still runs afterwards and has the last word. */
   private adoptMuseName(sessionId: string, name: string | null): void {
     const title = name?.trim().slice(0, 200);
     const record = title ? this.store.getSession(sessionId) : null;
     if (!title || !record || record.title === title) {
       return;
     }
-    // A Muse-selected name is never upgraded, even if an echo here owed an attempt.
-    this.titleUpgradePending.delete(sessionId);
+    if (record.titleSource === "generated") {
+      return;
+    }
     this.store.updateSession(sessionId, { title, titleSource: record.titleSource === "user" ? "user" : "auto" });
     this.sessionsChanged();
   }

@@ -96,6 +96,21 @@ describe("HeliconStore", () => {
     assert.equal(store.findSession("s1")?.cwd, "/work/p");
   });
 
+  it("ranks a Helicon-generated title above a Muse auto-name but below the user's", () => {
+    const store = new HeliconStore();
+    after(() => store.close());
+    const project = store.upsertProject("/work/p");
+    store.recordSession({ id: "s1", projectId: project.id, title: "cedar-hamal", titleSource: "auto" });
+    assert.equal(store.getSession("s1")?.titleSource, "auto");
+    store.recordSession({ id: "s1", projectId: project.id, title: "Fix the build", titleSource: "generated" });
+    assert.equal(store.getSession("s1")?.title, "Fix the build");
+    store.recordSession({ id: "s1", projectId: project.id, title: "cedar-hamal", titleSource: "auto" });
+    assert.equal(store.getSession("s1")?.title, "Fix the build", "a rediscovered Muse name never clobbers it");
+    store.recordSession({ id: "s1", projectId: project.id, title: "Mine", titleSource: "user" });
+    store.recordSession({ id: "s1", projectId: project.id, title: "Another fix", titleSource: "generated" });
+    assert.equal(store.getSession("s1")?.title, "Mine", "and a generated title never clobbers the user's");
+  });
+
   it("archives sessions and hides projects without deleting them", () => {
     const store = new HeliconStore();
     after(() => store.close());

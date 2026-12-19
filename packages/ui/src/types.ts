@@ -47,7 +47,7 @@ export interface SessionSummary {
   sessionId: string;
   cwd: string;
   title: string;
-  titleSource: "placeholder" | "auto" | "user";
+  titleSource: "placeholder" | "auto" | "generated" | "user";
   turnCount: number;
   modelId: string | null;
   origin: string;

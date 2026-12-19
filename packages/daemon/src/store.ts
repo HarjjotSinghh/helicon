@@ -14,10 +14,14 @@ export interface Project {
   defaultAccountId: string | null;
 }
 
-/** How a session title was chosen; a higher rank is never overwritten by a lower one. */
-export type TitleSource = "placeholder" | "auto" | "user";
+/**
+ * How a session title was chosen; a higher rank is never overwritten by a lower one.
+ * `generated` is a title Helicon's own titler wrote: it outranks Muse's auto-names
+ * and first-prompt echoes (`auto`), but never a name the user typed (`user`).
+ */
+export type TitleSource = "placeholder" | "auto" | "generated" | "user";
 
-const TITLE_RANK: Record<TitleSource, number> = { placeholder: 0, auto: 1, user: 2 };
+const TITLE_RANK: Record<TitleSource, number> = { placeholder: 0, auto: 1, generated: 2, user: 3 };
 
 export interface SessionRecord {
   id: string;
@@ -137,7 +141,7 @@ function displayNameFor(cwd: string): string {
 }
 
 function isTitleSource(value: unknown): value is TitleSource {
-  return value === "placeholder" || value === "auto" || value === "user";
+  return value === "placeholder" || value === "auto" || value === "generated" || value === "user";
 }
 
 const SCHEMA = `

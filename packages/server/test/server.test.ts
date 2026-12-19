@@ -619,11 +619,25 @@ describe("HeliconServer", () => {
     assert.equal((await read()).title, "fix the updater please");
 
     await send(base, "/api/discover", {});
-    assert.equal((await read()).title, "Wire up the updater", "the name Muse shows in its own CLI wins");
+    assert.equal((await read()).title, "Wire up the updater", "a short name someone chose wins over the echo");
 
     await send(base, "/api/sessions/s1", { title: "Updater work" }, "PATCH");
     await send(base, "/api/discover", {});
     assert.equal((await read()).title, "Updater work", "a title the user typed stays");
+  });
+
+  it("takes the long title when the short name is an auto-generated slug", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    connection.replies.set("session/list", {
+      sessions: [{ sessionId: "s1", workspaceRoot: "/work/proj", name: "cedar-hamal", title: "fix the updater please" }],
+      nextCursor: null,
+    });
+    const { base } = await start(connection);
+    await send(base, "/api/sessions", { cwd: "/work/proj" });
+    await send(base, "/api/discover", {});
+    const read = async () => (await get(base, "/api/sessions")).sessions.find((s: { sessionId: string }) => s.sessionId === "s1");
+    assert.equal((await read()).title, "fix the updater please", "a slug says nothing, so the long title shows");
   });
 
   it("loads a transcript from resume, paged history and pending requests", async () => {
@@ -2611,7 +2625,7 @@ describe("slash commands, skills and shell", () => {
     assert.equal(await titleOf(), "Tidy the API surface");
   });
 
-  it("prefers Muse's session name over the prompt-echo title during discovery", async () => {
+  it("prefers Muse's long title over the short session name during discovery", async () => {
     const connection = new FakeConnection();
     connection.replies.set("session/start", { session: { sessionId: "s1" } });
     const { base } = await start(connection);
@@ -2626,7 +2640,7 @@ describe("slash commands, skills and shell", () => {
     assert.equal((await send(base, "/api/discover", {})).status, 200);
     const sessions = (await get(base, "/api/sessions")).sessions;
     const byId = (id: string) => sessions.find((s: { sessionId: string }) => s.sessionId === id)?.title;
-    assert.equal(byId("s1"), "pebble-caliban");
+    assert.equal(byId("s1"), "So far, I have been developing and working on my project Helicon on...");
     assert.equal(byId("s2"), "Set up this Mac from my private repo");
   });
 
@@ -2659,9 +2673,13 @@ describe("slash commands, skills and shell", () => {
     assert.equal(calls.length, 1, "and no second model call is spent");
   });
 
-  it("never upgrades a thread Muse named itself", async () => {
+  it("upgrades a thread Muse named itself, and the generated title wins after that", async () => {
     const connection = new FakeConnection();
     connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    connection.replies.set("view/page", {
+      events: [{ method: "item/completed", params: { item: { itemId: "u1", kind: "userMessage", text: "fix the updater please" } } }],
+      nextCursor: null,
+    });
     const calls: string[][] = [];
     const exec: ExecFn = async (command, args) => {
       calls.push([command, ...args]);
@@ -2673,39 +2691,57 @@ describe("slash commands, skills and shell", () => {
     const { base } = await start(connection, { exec });
     await send(base, "/api/title-settings", { enabled: false }, "PATCH");
     await send(base, "/api/sessions", { cwd: "/work/proj" });
-    const titleOf = async () => (await get(base, "/api/sessions")).sessions[0].title;
+    const read = async () => (await get(base, "/api/sessions")).sessions[0];
     connection.notify("item/completed", {
       sessionId: "s1",
       item: { itemId: "i1", kind: "userMessage", revision: 1, status: "completed", text: "fix the updater please" },
     });
     connection.notify("session/nameChanged", { sessionId: "s1", name: "Muse One", viewCursor: "c", sourceRange: RANGE });
-    assert.equal(await titleOf(), "Muse One");
+    assert.equal(await read().then((s) => s.title), "Muse One", "the Muse name shows until the upgrade lands");
     await send(base, "/api/title-settings", { enabled: true }, "PATCH");
-    await new Promise((r) => setTimeout(r, 50));
-    assert.equal(await titleOf(), "Muse One", "a live rename cancels the owed attempt");
-    assert.equal(calls.length, 0);
+    await waitFor(async () => (await read()).title === "Fix the updater", "the owed upgrade still runs after a live Muse rename");
+    assert.equal((await read()).titleSource, "generated");
+    assert.equal(calls.length, 1);
 
-    const second = new FakeConnection();
-    second.replies.set("session/start", { session: { sessionId: "s1" } });
-    second.replies.set("session/list", {
-      sessions: [{ sessionId: "s1", workspaceRoot: "/work/proj", title: "fix the updater please" }],
-      nextCursor: null,
-    });
-    const { base: base2 } = await start(second, { exec });
-    await send(base2, "/api/title-settings", { enabled: false }, "PATCH");
-    await send(base2, "/api/sessions", { cwd: "/work/proj" });
-    await send(base2, "/api/discover", {});
-    second.replies.set("session/list", {
-      sessions: [{ sessionId: "s1", workspaceRoot: "/work/proj", name: "Muse Two", title: "fix the updater please" }],
-      nextCursor: null,
-    });
-    await send(base2, "/api/discover", {});
-    const titleOf2 = async () => (await get(base2, "/api/sessions")).sessions[0].title;
-    assert.equal(await titleOf2(), "Muse Two");
-    await send(base2, "/api/title-settings", { enabled: true }, "PATCH");
+    connection.notify("session/nameChanged", { sessionId: "s1", name: "cedar-hamal", viewCursor: "c", sourceRange: RANGE });
     await new Promise((r) => setTimeout(r, 50));
-    assert.equal(await titleOf2(), "Muse Two", "a discovered name cancels the owed attempt");
-    assert.equal(calls.length, 0);
+    assert.equal((await read()).title, "Fix the updater", "a late Muse auto-name never clobbers a generated title");
+  });
+
+  it("upgrades a discovered Muse auto-name instead of keeping it", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    connection.replies.set("session/list", {
+      sessions: [{ sessionId: "s1", workspaceRoot: "/work/proj", name: "cedar-hamal", title: "fix the updater please" }],
+      nextCursor: null,
+    });
+    connection.replies.set("view/page", {
+      events: [{ method: "item/completed", params: { item: { itemId: "u1", kind: "userMessage", text: "fix the updater please" } } }],
+      nextCursor: null,
+    });
+    const calls: string[][] = [];
+    const exec: ExecFn = async (command, args) => {
+      calls.push([command, ...args]);
+      return {
+        stdout: JSON.stringify({ payload_type: "run.terminal.completed", payload: { kind: "run_terminal", terminal: "completed", text: "Fix the updater" } }),
+        exitCode: 0,
+      };
+    };
+    const { base } = await start(connection, { exec });
+    await send(base, "/api/sessions", { cwd: "/work/proj" });
+    const discovered = await send(base, "/api/discover", {});
+    const read = async () => (await get(base, "/api/sessions")).sessions[0];
+    assert.equal(discovered.json.sessions[0].title, "fix the updater please", "the long Muse title shows until the upgrade lands");
+    await waitFor(async () => (await read()).title === "Fix the updater", "the discovered auto-name is upgraded");
+    assert.equal((await read()).titleSource, "generated");
+    assert.deepEqual(connection.calls.filter((c) => c.method === "session/rename").at(-1), {
+      method: "session/rename",
+      params: { sessionId: "s1", name: "Fix the updater" },
+    });
+    await send(base, "/api/discover", {});
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal((await read()).title, "Fix the updater", "rediscovery keeps the generated title");
+    assert.equal(calls.length, 1, "and no second model call is spent");
   });
 
   it("keeps each session's goal in its live view for the sidebar", async () => {
