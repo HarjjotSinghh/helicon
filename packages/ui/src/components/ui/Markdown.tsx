@@ -8,6 +8,7 @@ import { useSampledText } from "../../app/sampled.js";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { highlight } from "sugar-high";
+import { t } from "../../i18n/index.js";
 import { cn } from "./primitives.js";
 import { SwapIcon } from "./sourced.js";
 
@@ -39,7 +40,7 @@ export function CopyButton(props: { text: string; label?: string; className?: st
   return (
     <button
       type="button"
-      aria-label={copied ? "Copied" : (props.label ?? "Copy")}
+      aria-label={copied ? t("ui.copied") : (props.label ?? t("ui.copy"))}
       onClick={() => copy(props.text)}
       className={cn(
         "inline-flex size-6 items-center justify-center rounded-md text-subtle transition-colors hover:bg-hover hover:text-fg",
@@ -134,7 +135,7 @@ export const CodeBlock = memo(function CodeBlock(props: { code: string; language
     >
       <div className="flex h-8 items-center justify-between pr-1 pl-3.5">
         <span className="font-mono text-2xs text-subtle">{props.language ?? "text"}</span>
-        <CopyButton text={props.code} label="Copy code" className="opacity-60 group-hover/code:opacity-100 focus-visible:opacity-100" />
+        <CopyButton text={props.code} label={t("ui.copyCode")} className="opacity-60 group-hover/code:opacity-100 focus-visible:opacity-100" />
       </div>
       <pre className="max-h-[480px] overflow-auto px-3.5 pb-3">
         {html !== null ? <code dangerouslySetInnerHTML={{ __html: html }} /> : <code>{props.code}</code>}
@@ -176,7 +177,7 @@ function MarkdownLink(props: { href?: string; children?: ReactNode }) {
     return (
       <a
         href={props.href}
-        title={`Open ${target.path}`}
+        title={t("ui.openFile", { path: target.path })}
         onClick={(event) => {
           event.preventDefault();
           links.open(target);
@@ -203,7 +204,7 @@ function InlineCode(props: { className?: string; children?: ReactNode }) {
       <code
         role="link"
         tabIndex={0}
-        title={`Open ${target.path}`}
+        title={t("ui.openFile", { path: target.path })}
         className="cursor-pointer decoration-[color-mix(in_oklch,var(--accent-text)_45%,transparent)] underline-offset-2 hover:text-accent-text hover:underline"
         onClick={() => links.open(target)}
         onKeyDown={(event) => {

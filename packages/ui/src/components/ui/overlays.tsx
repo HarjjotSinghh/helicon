@@ -1,6 +1,7 @@
 import { Dialog as RDialog, DropdownMenu, Tooltip as RTooltip } from "radix-ui";
 import { CheckIcon, XIcon } from "./icons.js";
 import type { ReactElement, ReactNode } from "react";
+import { t } from "../../i18n/index.js";
 import { Shortcut, cn } from "./primitives.js";
 
 /**
@@ -151,7 +152,7 @@ export function MenuOption(props: {
       <DropdownMenu.ItemIndicator className="mt-0.5 shrink-0 text-accent-text">
         <CheckIcon size={14} aria-hidden="true" />
         {/* VoiceOver does not always say "checked" for a menu radio, so the choice in use says so in words. */}
-        <span className="sr-only">, selected</span>
+        <span className="sr-only">{t("overlays.selected")}</span>
       </DropdownMenu.ItemIndicator>
     </DropdownMenu.RadioItem>
   );
@@ -219,7 +220,7 @@ export function Sheet(props: {
               )}
             </div>
             <RDialog.Close
-              aria-label="Close"
+              aria-label={t("overlays.close")}
               className="-m-1 shrink-0 rounded-lg p-1 text-subtle transition-colors duration-100 hover:bg-hover hover:text-fg"
             >
               <XIcon size={16} />

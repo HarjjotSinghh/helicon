@@ -1,4 +1,5 @@
 import type { UsageReport } from "../types.js";
+import { t } from "../i18n/index.js";
 
 export const USAGE_RANGES = [
   { days: 1, label: "24h" },
@@ -8,7 +9,7 @@ export const USAGE_RANGES = [
 ] as const;
 
 export function rangeLabel(days: number): string {
-  return days === 1 ? "24 hours" : `${days} days`;
+  return days === 1 ? t("usage.range24Hours") : t("usage.rangeDays", { days });
 }
 
 /** UTC calendar days from `since` through today (inclusive), matching the server's rolling window. */

@@ -4,6 +4,8 @@
  * here touches either, so the decision of what is worth announcing stays testable on its own.
  */
 
+import { t } from "../i18n/index.js";
+
 export type NotifyPermission = "granted" | "denied" | "default";
 
 export interface Notifier {
@@ -34,17 +36,17 @@ const REPEAT_MS = 20_000;
 function copy(event: NotifyEvent): { title: string; body: string } {
   switch (event.kind) {
     case "approval":
-      return { title: "Muse is waiting on you", body: `${event.thread} wants to run something.` };
+      return { title: t("notify.approvalTitle"), body: t("notify.approvalBody", { thread: event.thread }) };
     case "question":
-      return { title: "Muse asked a question", body: `${event.thread} is waiting for an answer.` };
+      return { title: t("notify.questionTitle"), body: t("notify.questionBody", { thread: event.thread }) };
     case "finished":
       return event.failed
-        ? { title: "A turn failed", body: `${event.thread} stopped with an error.` }
-        : { title: "Muse finished", body: `${event.thread} is done.` };
+        ? { title: t("notify.failedTitle"), body: t("notify.failedBody", { thread: event.thread }) }
+        : { title: t("notify.finishedTitle"), body: t("notify.finishedBody", { thread: event.thread }) };
     case "goal":
       return event.status === "complete"
-        ? { title: "Goal complete", body: `${event.thread} reached its goal.` }
-        : { title: "A goal needs attention", body: `${event.thread} is ${event.status}.` };
+        ? { title: t("notify.goalCompleteTitle"), body: t("notify.goalCompleteBody", { thread: event.thread }) }
+        : { title: t("notify.goalAttentionTitle"), body: t("notify.goalAttentionBody", { thread: event.thread, status: event.status }) };
   }
 }
 

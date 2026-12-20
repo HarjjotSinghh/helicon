@@ -1,4 +1,5 @@
 import { EyeIcon, StopCircleIcon } from "../ui/icons.js";
+import { t } from "../../i18n/index.js";
 import { useMemo } from "react";
 import { useApp, useController, useNow } from "../../app/context.js";
 import { formatDuration } from "../../model/format.js";
@@ -20,12 +21,13 @@ export function Monitors(props: { sessionId: string }) {
     return null;
   }
   return (
-    <section aria-label="Monitors" className="rounded-xl bg-raised px-2.5 py-1.5 shadow-card">
+    <section aria-label={t("monitors.monitors")} className="rounded-xl bg-raised px-2.5 py-1.5 shadow-card">
       <p className="flex items-center gap-1.5 py-0.5 text-xs text-muted">
         <EyeIcon size={12} className="shrink-0 text-accent-text" aria-hidden="true" />
-        <span className="font-medium text-fg">Watching</span>
+        <span className="font-medium text-fg">{t("monitors.watching")}</span>
         <span>
-          {monitors.length === 1 ? "1 monitor" : `${monitors.length} monitors`} · Muse wakes up when something happens
+          {monitors.length === 1 ? t("monitors.count.one") : t("monitors.count.other", { count: monitors.length })} ·{" "}
+          {t("monitors.wakesNote")}
         </span>
       </p>
       <ul className="flex flex-col">
@@ -33,8 +35,8 @@ export function Monitors(props: { sessionId: string }) {
           <li key={monitor.itemId} className="flex min-w-0 items-center gap-2 py-1">
             <span className="min-w-0 flex-1">
               <span className="block truncate text-xs text-fg" title={monitor.description ?? monitor.command ?? undefined}>
-                {monitor.description ?? monitor.command ?? "Monitor"}
-                {monitor.persistent ? <span className="ml-1.5 text-2xs text-subtle">persistent</span> : null}
+                {monitor.description ?? monitor.command ?? t("monitors.monitorFallback")}
+                {monitor.persistent ? <span className="ml-1.5 text-2xs text-subtle">{t("monitors.persistent")}</span> : null}
               </span>
               {monitor.description && monitor.command ? (
                 <span className="block truncate font-mono text-2xs text-subtle" title={monitor.command}>
@@ -45,7 +47,7 @@ export function Monitors(props: { sessionId: string }) {
             {monitor.startedAt ? (
               <span className="shrink-0 text-2xs text-subtle tabular-nums">{formatDuration(Math.max(0, now - monitor.startedAt))}</span>
             ) : null}
-            <Tip label="Stop watching. Muse replies once to confirm it stopped.">
+            <Tip label={t("monitors.stopTip")}>
               <Button
                 size="sm"
                 variant="ghost"
@@ -53,7 +55,7 @@ export function Monitors(props: { sessionId: string }) {
                 loading={Boolean(busy[`task:${props.sessionId}:${monitor.itemId}`])}
                 onClick={() => void controller.taskAction(props.sessionId, "stop", monitor.itemId)}
               >
-                <StopCircleIcon size={12} /> Stop
+                <StopCircleIcon size={12} /> {t("monitors.stop")}
               </Button>
             </Tip>
           </li>

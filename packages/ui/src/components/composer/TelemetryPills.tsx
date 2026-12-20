@@ -11,6 +11,7 @@ import {
   type TelemetryModelUsage,
 } from "../../model/usage.js";
 import { Tip, FLOATING } from "../ui/overlays.js";
+import { t } from "../../i18n/index.js";
 
 /** Which telemetry dialog is open; at most one at a time. */
 type TelemetryDialog = "time" | "usage" | null;
@@ -39,8 +40,8 @@ export function TelemetryPills(props: { sessionId: string }) {
         open={open === "time"}
         onOpenChange={(next) => setOpen(next ? "time" : null)}
         label={timePillLabel(telemetry)}
-        tip="Timing of this session's model calls"
-        aria="Session timing"
+        tip={t("telemetry.timingTip")}
+        aria={t("telemetry.sessionTiming")}
       >
         <TimingPanel telemetry={telemetry} />
       </Pill>
@@ -49,8 +50,8 @@ export function TelemetryPills(props: { sessionId: string }) {
         open={open === "usage"}
         onOpenChange={(next) => setOpen(next ? "usage" : null)}
         label={usagePillLabel(telemetry)}
-        tip="Token usage of this session"
-        aria="Session token usage"
+        tip={t("telemetry.usageTip")}
+        aria={t("telemetry.sessionTokenUsage")}
       >
         <UsagePanel telemetry={telemetry} />
       </Pill>
@@ -99,61 +100,63 @@ function Pill(props: {
 
 /** LLM time, steps, request-average speed and how much of the session was actually timed. */
 function TimingPanel(props: { telemetry: SessionTelemetry }) {
-  const t = props.telemetry;
+  const tm = props.telemetry;
   return (
     <div className="flex flex-col gap-3 p-3.5">
       <div>
         <p className="text-sm font-semibold text-fg">
-          {t.timedCalls > 0 ? formatDuration(t.durationMs) : "—"} <span className="font-normal text-subtle">of model time</span>
+          {tm.timedCalls > 0 ? formatDuration(tm.durationMs) : "—"} <span className="font-normal text-subtle">{t("telemetry.ofModelTime")}</span>
         </p>
         <p className="mt-0.5 text-xs text-muted">
-          {t.partial
-            ? "Partial history: timing, turns and steps cover the loaded calls only."
-            : t.timedCalls === t.steps
-              ? "Every model call reported how long it took."
-              : "Some calls did not report how long they took."}
+          {tm.partial
+            ? t("telemetry.partialTiming")
+            : tm.timedCalls === tm.steps
+              ? t("telemetry.allTimed")
+              : t("telemetry.someNotTimed")}
         </p>
       </div>
       <dl className="flex flex-col gap-1 text-xs">
-        <Row label="Steps" value={`${t.steps}`} />
-        <Row label="Request average" value={t.tokensPerSecond === null ? "—" : formatTokensPerSecond(t.tokensPerSecond)} />
-        <Row label="Timed" value={`${t.timedCalls} of ${t.steps} calls timed`} />
+        <Row label={t("telemetry.steps")} value={`${tm.steps}`} />
+        <Row label={t("telemetry.requestAverage")} value={tm.tokensPerSecond === null ? "—" : formatTokensPerSecond(tm.tokensPerSecond)} />
+        <Row label={t("telemetry.timed")} value={t("telemetry.timedValue", { timed: tm.timedCalls, total: tm.steps })} />
       </dl>
-      <ModelBreakdown models={t.models} />
+      <ModelBreakdown models={tm.models} />
     </div>
   );
 }
 
 /** Exact token counts, with the cache split and the same per-model totals as the timing panel. */
 function UsagePanel(props: { telemetry: SessionTelemetry }) {
-  const t = props.telemetry;
+  const tm = props.telemetry;
   return (
     <div className="flex flex-col gap-3 p-3.5">
       <div>
         <p className="text-sm font-semibold text-fg">
-          {formatExactTokens(t.totalTokens)}{t.totalsComplete ? "" : "+"} <span className="font-normal text-subtle">tokens</span>
+          {formatExactTokens(tm.totalTokens)}{tm.totalsComplete ? "" : "+"} <span className="font-normal text-subtle">{t("telemetry.tokens")}</span>
         </p>
         <p className="mt-0.5 text-xs text-muted">
-          {t.partial
-            ? t.totalsComplete
-              ? "Session token totals are complete. Cache, reasoning and model details cover loaded calls only."
-              : "Partial history: token counts and details cover loaded calls only."
-            : "Exact counts over every model call in this thread."}
+          {tm.partial
+            ? tm.totalsComplete
+              ? t("telemetry.partialComplete")
+              : t("telemetry.partialIncomplete")
+            : t("telemetry.exactCounts")}
         </p>
       </div>
       <dl className="flex flex-col gap-1 text-xs">
-        <Row label="Output" value={formatExactTokens(t.outputTokens)} />
-        {t.reasoningTokens > 0 ? (
+        <Row label={t("telemetry.output")} value={formatExactTokens(tm.outputTokens)} />
+        {tm.reasoningTokens > 0 ? (
           <div className="pl-2 text-2xs text-subtle tabular-nums">
-            {t.partial ? "loaded calls include " : "includes "}{formatExactTokens(t.reasoningTokens)} reasoning
+            {tm.partial
+              ? t("telemetry.loadedIncludesReasoning", { count: formatExactTokens(tm.reasoningTokens) })
+              : t("telemetry.includesReasoning", { count: formatExactTokens(tm.reasoningTokens) })}
           </div>
         ) : null}
-        <Row label={t.partial ? "Loaded uncached input" : "Uncached input"} value={formatExactTokens(t.uncachedTokens)} />
-        <Row label={t.partial ? "Loaded cached input" : "Cached input"} value={formatExactTokens(t.cachedTokens)} />
-        {t.cacheWriteTokens > 0 ? <Row label={t.partial ? "Loaded cache write" : "Cache write"} value={formatExactTokens(t.cacheWriteTokens)} /> : null}
-        <Row label={t.partial ? "Loaded cache hit" : "Cache hit"} value={t.cacheHitPct === null ? "—" : `${t.cacheHitPct}%`} />
+        <Row label={tm.partial ? t("telemetry.loadedUncachedInput") : t("telemetry.uncachedInput")} value={formatExactTokens(tm.uncachedTokens)} />
+        <Row label={tm.partial ? t("telemetry.loadedCachedInput") : t("telemetry.cachedInput")} value={formatExactTokens(tm.cachedTokens)} />
+        {tm.cacheWriteTokens > 0 ? <Row label={tm.partial ? t("telemetry.loadedCacheWrite") : t("telemetry.cacheWrite")} value={formatExactTokens(tm.cacheWriteTokens)} /> : null}
+        <Row label={tm.partial ? t("telemetry.loadedCacheHit") : t("telemetry.cacheHit")} value={tm.cacheHitPct === null ? "—" : `${tm.cacheHitPct}%`} />
       </dl>
-      <ModelBreakdown models={t.models} />
+      <ModelBreakdown models={tm.models} />
     </div>
   );
 }
@@ -167,8 +170,8 @@ function ModelBreakdown(props: { models: TelemetryModelUsage[] }) {
       {props.models.map((model) => (
         <div key={model.modelId} className="flex items-baseline justify-between gap-3 text-xs">
           <span className="min-w-0 truncate text-fg">{model.name}</span>
-          <span className="shrink-0 text-muted tabular-nums">{model.calls === 1 ? "1 call" : `${model.calls} calls`}</span>
-          <span className="w-20 shrink-0 text-right text-muted tabular-nums">{formatExactTokens(model.outputTokens)} out</span>
+          <span className="shrink-0 text-muted tabular-nums">{model.calls === 1 ? t("telemetry.calls.one", { count: model.calls }) : t("telemetry.calls.other", { count: model.calls })}</span>
+          <span className="w-20 shrink-0 text-right text-muted tabular-nums">{t("telemetry.outTokens", { tokens: formatExactTokens(model.outputTokens) })}</span>
         </div>
       ))}
     </div>

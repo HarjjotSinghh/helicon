@@ -1,4 +1,5 @@
 import { ArrowUUpLeftIcon, CaretRightIcon, CheckIcon, EyeIcon, PencilSimpleLineIcon } from "../ui/icons.js";
+import { t } from "../../i18n/index.js";
 import { useMemo, useState } from "react";
 import { useApp, useController } from "../../app/context.js";
 import { basename } from "../../model/format.js";
@@ -49,8 +50,11 @@ export function ChangedFiles(props: { sessionId: string }) {
   }
   const counted = (list: FileChanges[]) => list.map((f) => ({ path: f.path, count: f.total }));
   const undoAll = () => {
-    const noun = pending.length === 1 ? "this file" : `these ${pending.length} files`;
-    if (window.confirm(`Undo this thread's edits to ${noun}? Each file goes back to how it was before Muse changed it.`)) {
+    if (
+      window.confirm(
+        pending.length === 1 ? t("changedFiles.undoConfirm.one") : t("changedFiles.undoConfirm.other", { count: pending.length }),
+      )
+    ) {
       void controller.undoChanges(
         props.sessionId,
         pending.map((f) => ({ ...counted([f])[0]!, steps: f.steps })),
@@ -58,7 +62,7 @@ export function ChangedFiles(props: { sessionId: string }) {
     }
   };
   const undoOne = (f: FileChanges) => {
-    if (window.confirm(`Undo this thread's edits to ${basename(f.path)}?`)) {
+    if (window.confirm(t("changedFiles.undoOneConfirm", { name: basename(f.path) }))) {
       void controller.undoChanges(props.sessionId, [{ ...counted([f])[0]!, steps: f.steps }]);
     }
   };
@@ -66,7 +70,7 @@ export function ChangedFiles(props: { sessionId: string }) {
   const removed = pending.reduce((sum, f) => sum + f.removed, 0);
   const listId = `changed-files-${props.sessionId}`;
   return (
-    <section aria-label="Files changed in this thread" className="rounded-xl bg-raised shadow-card">
+    <section aria-label={t("changedFiles.sectionLabel")} className="rounded-xl bg-raised shadow-card">
       <div className="flex items-center pr-1.5">
         <button
           type="button"
@@ -79,13 +83,13 @@ export function ChangedFiles(props: { sessionId: string }) {
             size={11}
             className={cn("shrink-0 transition-transform duration-150 motion-reduce:transition-none", open && "rotate-90")}
           />
-          <span className="font-medium text-fg">{pending.length === 1 ? "1 file changed" : `${pending.length} files changed`}</span>
+          <span className="font-medium text-fg">{pending.length === 1 ? t("changedFiles.count.one") : t("changedFiles.count.other", { count: pending.length })}</span>
           <DiffCount added={added} removed={removed} />
         </button>
         {canAct ? (
           <div className="flex shrink-0 items-center gap-0.5">
             <ActionButton
-              label={review ? "Hide review" : "Review"}
+              label={review ? t("changedFiles.hideReview") : t("changedFiles.review")}
               onClick={() => {
                 setReview(!review);
                 if (!open) controller.setCardOpen(key, true);
@@ -93,10 +97,10 @@ export function ChangedFiles(props: { sessionId: string }) {
             >
               <EyeIcon size={12} />
             </ActionButton>
-            <ActionButton label="Keep all" onClick={() => controller.keepChanges(props.sessionId, counted(pending))}>
+            <ActionButton label={t("changedFiles.keepAll")} onClick={() => controller.keepChanges(props.sessionId, counted(pending))}>
               <CheckIcon size={12} />
             </ActionButton>
-            <ActionButton label="Undo all" onClick={undoAll}>
+            <ActionButton label={t("changedFiles.undoAll")} onClick={undoAll}>
               <ArrowUUpLeftIcon size={12} />
             </ActionButton>
           </div>
@@ -113,7 +117,7 @@ export function ChangedFiles(props: { sessionId: string }) {
                 <div className="group flex items-center rounded-lg transition-colors duration-100 hover:bg-hover">
                   <button
                     type="button"
-                    title={`Open ${path}`}
+                    title={t("changedFiles.openFile", { path })}
                     onClick={() => controller.openFile(props.sessionId, path)}
                     className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 text-left"
                   >
@@ -125,12 +129,12 @@ export function ChangedFiles(props: { sessionId: string }) {
                   {canAct ? (
                     <div className="flex shrink-0 items-center gap-0.5 pr-1 opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover:opacity-100">
                       <ActionButton
-                        label={`Keep ${basename(path)}`}
+                        label={t("changedFiles.keepFile", { name: basename(path) })}
                         onClick={() => controller.keepChanges(props.sessionId, counted([file]))}
                       >
                         <CheckIcon size={12} />
                       </ActionButton>
-                      <ActionButton label={`Undo ${basename(path)}`} onClick={() => undoOne(file)}>
+                      <ActionButton label={t("changedFiles.undoFile", { name: basename(path) })} onClick={() => undoOne(file)}>
                         <ArrowUUpLeftIcon size={12} />
                       </ActionButton>
                     </div>

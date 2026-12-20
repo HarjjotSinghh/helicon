@@ -4,6 +4,7 @@ import type { AttachmentView, OutgoingAttachment } from "../../types.js";
 import type { EchoAttachment } from "../../model/fold.js";
 import { cn } from "../ui/primitives.js";
 import { formatFileSize } from "../../model/files.js";
+import { t } from "../../i18n/index.js";
 
 /** A file the user attached but has not sent yet: bytes ready for the wire, plus a local preview. */
 export interface PendingFile {
@@ -78,7 +79,7 @@ export async function refetchAttachments(files: readonly AttachmentView[]): Prom
   for (const file of files) {
     const response = await fetch(file.url);
     if (!response.ok) {
-      throw new Error(`${file.name} could not be read back (${response.status}).`);
+      throw new Error(t("attachments.readBackError", { name: file.name, status: response.status }));
     }
     const bytes = new Uint8Array(await response.arrayBuffer());
     fileSeq += 1;
@@ -148,7 +149,7 @@ export function AttachmentTray(props: { files: PendingFile[]; onRemove: (id: str
               <button
                 type="button"
                 onClick={() => setZoom(file)}
-                aria-label={`Open ${file.name}`}
+                aria-label={t("attachments.open", { name: file.name })}
                 className="block size-16 overflow-hidden rounded-xl bg-sunken shadow-[0_0_0_1px_var(--border)] transition-transform duration-150 ease-out active:scale-[0.97]"
               >
                 <img src={file.url} alt={file.name} className="size-full object-cover" />
@@ -164,7 +165,7 @@ export function AttachmentTray(props: { files: PendingFile[]; onRemove: (id: str
             )}
             <button
               type="button"
-              aria-label={`Remove ${file.name}`}
+              aria-label={t("attachments.remove", { name: file.name })}
               onClick={() => props.onRemove(file.id)}
               className="absolute -top-1.5 -right-1.5 inline-flex size-5 items-center justify-center rounded-full bg-inverse text-inverse-fg opacity-0 shadow-pop transition-opacity duration-100 group-hover/att:opacity-100 focus-visible:opacity-100"
             >
@@ -193,7 +194,7 @@ export function SentAttachments(props: { files: (AttachmentView | EchoAttachment
               <button
                 type="button"
                 onClick={() => setZoom({ name: file.name, url: file.url as string })}
-                aria-label={`Open ${file.name}`}
+                aria-label={t("attachments.open", { name: file.name })}
                 className="block max-h-44 overflow-hidden rounded-xl bg-sunken shadow-[0_0_0_1px_var(--border)] transition-transform duration-150 ease-out active:scale-[0.98]"
               >
                 <img src={file.url} alt={file.name} className="max-h-44 w-auto object-contain" />
@@ -246,7 +247,7 @@ export function AttachButton(props: { onFiles: (files: FileList) => void; disabl
         props.disabled && "pointer-events-none opacity-50",
       )}
     >
-      <span className="sr-only">Attach files</span>
+      <span className="sr-only">{t("attachments.attachFiles")}</span>
       <PaperclipIcon size={14} />
       <input
         type="file"

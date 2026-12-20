@@ -1,4 +1,5 @@
 import { createContext, forwardRef, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { t } from "../i18n/index.js";
 import { cn } from "../components/ui/primitives.js";
 
 /** Window chrome a desktop shell hands to the UI when the UI draws the title bar itself. */
@@ -232,7 +233,7 @@ export function WindowControls() {
   return (
     <div
       role="group"
-      aria-label="Window"
+      aria-label={t("app.window")}
       // Stays clickable while a dialog has disabled pointer events on the page, like native caption buttons.
       className={cn(
         "pointer-events-auto fixed top-0 right-0 z-[var(--z-titlebar)] flex h-12 transition-colors duration-100",
@@ -241,7 +242,7 @@ export function WindowControls() {
     >
       <CaptionButton
         ref={minimizeRef}
-        label="Minimize"
+        label={t("app.minimize")}
         glyph={"\uE921"}
         state={caption}
         name="minimize"
@@ -249,7 +250,7 @@ export function WindowControls() {
       />
       <CaptionButton
         ref={maximizeRef}
-        label={maximized ? "Restore" : "Maximize"}
+        label={maximized ? t("app.restore") : t("app.maximize")}
         glyph={maximized ? "\uE923" : "\uE922"}
         state={caption}
         name="maximize"
@@ -257,7 +258,7 @@ export function WindowControls() {
       />
       <CaptionButton
         ref={closeRef}
-        label="Close"
+        label={t("app.close")}
         glyph={"\uE8BB"}
         state={caption}
         name="close"

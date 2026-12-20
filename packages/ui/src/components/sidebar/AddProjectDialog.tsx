@@ -7,6 +7,7 @@ import { cloneUrl, isFullPath, isSshPath, parentFolder, parseSshHost, repoName, 
 import type { DirectoryListing } from "../../types.js";
 import { Modal } from "../ui/overlays.js";
 import { Kbd, MOD, Spinner, cn } from "../ui/primitives.js";
+import { t } from "../../i18n/index.js";
 
 type Provider = "git" | "github";
 
@@ -34,7 +35,7 @@ export function AddProjectDialog() {
     <Modal
       open={open}
       onOpenChange={(next) => controller.setAddProjectOpen(next)}
-      title="Add a project"
+      title={t("addProject.title")}
       hideTitle
       bare
       className="top-[12vh] w-[min(640px,calc(100vw-32px))] overflow-hidden"
@@ -88,12 +89,14 @@ function GitHubMark() {
   );
 }
 
-const SOURCES: { id: SourceId; label: string; description: string; icon: ReactNode }[] = [
-  { id: "local", label: "Local folder", description: "Browse a folder on disk", icon: <FolderPlusIcon size={17} /> },
-  { id: "ssh", label: "SSH host", description: "Browse folders on a remote host", icon: <TerminalWindowIcon size={17} /> },
-  { id: "git", label: "Git URL", description: "Clone from a remote URL", icon: <LinkIcon size={17} /> },
-  { id: "github", label: "GitHub repository", description: "Clone GitHub owner/repo", icon: <GitHubMark /> },
-];
+function sources(): { id: SourceId; label: string; description: string; icon: ReactNode }[] {
+  return [
+    { id: "local", label: t("addProject.localFolder"), description: t("addProject.localFolderDesc"), icon: <FolderPlusIcon size={17} /> },
+    { id: "ssh", label: t("addProject.sshHost"), description: t("addProject.sshHostDesc"), icon: <TerminalWindowIcon size={17} /> },
+    { id: "git", label: t("addProject.gitUrl"), description: t("addProject.gitUrlDesc"), icon: <LinkIcon size={17} /> },
+    { id: "github", label: t("addProject.githubRepo"), description: t("addProject.githubRepoDesc"), icon: <GitHubMark /> },
+  ];
+}
 
 /**
  * The first step takes a folder path or a Git URL directly: a full path switches straight to
@@ -109,8 +112,8 @@ function Sources(props: { onPick: (id: SourceId) => void; onPath: (path: string)
   const listId = useId();
   const url = value.trim() ? cloneUrl(value) : null;
   const rows: { id: SourceId | "clone"; label: string; description: string; icon: ReactNode }[] = url
-    ? [{ id: "clone", label: `Clone ${url}`, description: "Next, pick where to clone it", icon: <LinkIcon size={17} /> }]
-    : SOURCES.filter((source) => !(sshMissing && source.id === "ssh"));
+    ? [{ id: "clone", label: t("addProject.cloneUrl", { url }), description: t("addProject.cloneDesc"), icon: <LinkIcon size={17} /> }]
+    : sources().filter((source) => !(sshMissing && source.id === "ssh"));
   const active = Math.min(highlight, rows.length - 1);
   const pick = (id: (typeof rows)[number]["id"]) => {
     if (id === "clone") {
@@ -147,8 +150,8 @@ function Sources(props: { onPick: (id: SourceId) => void; onPath: (path: string)
           value={value}
           spellCheck={false}
           autoComplete="off"
-          placeholder={windows ? "Type a folder path like D:\\Projects, or paste a Git URL" : "Type a folder path like ~/code, or paste a Git URL"}
-          aria-label="Folder path or Git URL"
+          placeholder={windows ? t("addProject.pathPlaceholderWindows") : t("addProject.pathPlaceholder")}
+          aria-label={t("addProject.pathOrUrlLabel")}
           role="combobox"
           aria-expanded
           aria-controls={listId}
@@ -170,8 +173,8 @@ function Sources(props: { onPick: (id: SourceId) => void; onPath: (path: string)
         />
       </Header>
       <div className="p-1.5">
-        <p className="px-2.5 pt-1.5 pb-1 text-xs font-medium text-subtle">{url ? "Repository" : "Sources"}</p>
-        <ul id={listId} role="listbox" aria-label={url ? "Repository" : "Sources"}>
+        <p className="px-2.5 pt-1.5 pb-1 text-xs font-medium text-subtle">{url ? t("addProject.repository") : t("addProject.sources")}</p>
+        <ul id={listId} role="listbox" aria-label={url ? t("addProject.repository") : t("addProject.sources")}>
           {rows.map((row, index) => (
             <li
               key={row.id}
@@ -192,15 +195,15 @@ function Sources(props: { onPick: (id: SourceId) => void; onPath: (path: string)
         </ul>
         {value.trim() && !url ? (
           <p className="px-2.5 py-2 text-xs text-muted">
-            {windows ? "Start with a drive like D:\\ or with ~/ to browse folders." : "Start with / or ~/ to browse folders."}
+            {windows ? t("addProject.browseHintWindows") : t("addProject.browseHint")}
           </p>
         ) : null}
       </div>
       <Footer
         hints={[
-          { keys: ["↑", "↓"], label: "Navigate" },
-          { keys: ["Enter"], label: "Select" },
-          { keys: ["Esc"], label: "Close" },
+          { keys: ["↑", "↓"], label: t("addProject.navigate") },
+          { keys: ["Enter"], label: t("addProject.select") },
+          { keys: ["Esc"], label: t("addProject.close") },
         ]}
       />
     </>
@@ -221,13 +224,13 @@ function RemoteInput(props: { provider: Provider; onBack: () => void; onContinue
   };
   return (
     <>
-      <Header onBack={props.onBack} action={<ActionButton label="Continue" keys={["Enter"]} disabled={!url} onClick={submit} />}>
+      <Header onBack={props.onBack} action={<ActionButton label={t("addProject.continue")} keys={["Enter"]} disabled={!url} onClick={submit} />}>
         <input
           autoFocus
           value={value}
           spellCheck={false}
           autoComplete="off"
-          aria-label={github ? "GitHub repository" : "Git URL"}
+          aria-label={github ? t("addProject.githubRepo") : t("addProject.gitUrl")}
           placeholder={github ? "owner/repo" : "https://github.com/owner/repo.git"}
           onChange={(event) => setValue(event.currentTarget.value)}
           onCompositionStart={ime.onCompositionStart}
@@ -250,21 +253,19 @@ function RemoteInput(props: { provider: Provider; onBack: () => void; onContinue
       </Header>
       <div className="px-4 py-5 text-sm">
         {tried && !url ? (
-          <p className="text-danger-text">{github ? "Type the repository as owner/repo." : "That does not look like a Git URL or owner/repo."}</p>
+          <p className="text-danger-text">{github ? t("addProject.remoteGithubError") : t("addProject.remoteGitError")}</p>
         ) : (
           <p className="text-muted">
-            {github
-              ? "Type the repository as owner/repo. Private repositories use your Git credentials."
-              : "Paste an HTTPS or SSH URL, or GitHub owner/repo. Next, pick where to clone it."}
+            {github ? t("addProject.remoteGithubBody") : t("addProject.remoteGitBody")}
           </p>
         )}
         {url ? <p className="mt-1.5 truncate font-mono text-xs text-subtle">{url}</p> : null}
       </div>
       <Footer
         hints={[
-          { keys: ["Enter"], label: "Continue" },
-          { keys: ["Backspace"], label: "Back" },
-          { keys: ["Esc"], label: "Close" },
+          { keys: ["Enter"], label: t("addProject.continue") },
+          { keys: ["Backspace"], label: t("addProject.back") },
+          { keys: ["Esc"], label: t("addProject.close") },
         ]}
       />
     </>
@@ -285,13 +286,13 @@ function SshInput(props: { onBack: () => void; onContinue: (host: string) => voi
   };
   return (
     <>
-      <Header onBack={props.onBack} action={<ActionButton label="Continue" keys={["Enter"]} disabled={!host} onClick={submit} />}>
+      <Header onBack={props.onBack} action={<ActionButton label={t("addProject.continue")} keys={["Enter"]} disabled={!host} onClick={submit} />}>
         <input
           autoFocus
           value={value}
           spellCheck={false}
           autoComplete="off"
-          aria-label="SSH hostname"
+          aria-label={t("addProject.sshHostname")}
           placeholder="devbox.example.com or deploy@db1"
           onChange={(event) => setValue(event.currentTarget.value)}
           onCompositionStart={ime.onCompositionStart}
@@ -314,16 +315,16 @@ function SshInput(props: { onBack: () => void; onContinue: (host: string) => voi
       </Header>
       <div className="px-4 py-5 text-sm">
         {tried && !host ? (
-          <p className="text-danger-text">That does not look like a hostname. Use host or user@host.</p>
+          <p className="text-danger-text">{t("addProject.sshError")}</p>
         ) : (
           <p className="text-muted">
-            Passwordless SSH only: <span className="font-mono">ssh {value.trim() || "<host>"}</span> must already work without
-            a password. Port and key come from your SSH config.
+            {t("addProject.sshBodyStart")} <span className="font-mono">ssh {value.trim() || "<host>"}</span> {t("addProject.sshBodyEnd")}
             {windows ? (
               <>
                 {" "}
-                Helicon uses Windows' own <span className="font-mono">ssh.exe</span>, so keys and config come from{" "}
-                <span className="font-mono">%USERPROFILE%\.ssh</span>, not from WSL.
+                {t("addProject.sshWindowsStart")} <span className="font-mono">ssh.exe</span> {t("addProject.sshWindowsMiddle")}{" "}
+                <span className="font-mono">%USERPROFILE%\.ssh</span>
+                {t("addProject.sshWindowsEnd")}
               </>
             ) : null}
           </p>
@@ -332,9 +333,9 @@ function SshInput(props: { onBack: () => void; onContinue: (host: string) => voi
       </div>
       <Footer
         hints={[
-          { keys: ["Enter"], label: "Continue" },
-          { keys: ["Backspace"], label: "Back" },
-          { keys: ["Esc"], label: "Close" },
+          { keys: ["Enter"], label: t("addProject.continue") },
+          { keys: ["Backspace"], label: t("addProject.back") },
+          { keys: ["Esc"], label: t("addProject.close") },
         ]}
       />
     </>
@@ -492,29 +493,29 @@ function FolderBrowser(props: { initial: string; clone: string | null; onBack: (
     }
   };
 
-  const action = props.clone ? "Clone" : existing ? "Open" : target && !target.exists ? "Create & Add" : "Add";
+  const action = props.clone ? t("addProject.clone") : existing ? t("addProject.open") : target && !target.exists ? t("addProject.createAndAdd") : t("addProject.add");
   const highlighted = highlight >= 0;
-  const reveal = windows ? "Open in File Explorer" : platform === "darwin" ? "Open in Finder" : "Open in Files";
+  const reveal = windows ? t("addProject.openInFileExplorer") : platform === "darwin" ? t("addProject.openInFinder") : t("addProject.openInFiles");
 
   let note: ReactNode = null;
   if (!browsing) {
-    note = windows ? "Type a full path, like D:\\Projects or ~/code." : "Type a full path, like ~/code or /srv/app.";
+    note = windows ? t("addProject.fullPathHintWindows") : t("addProject.fullPathHint");
   } else if (listing.error) {
     note = <span className="text-danger-text">{listing.error}</span>;
   } else if (listing.loading) {
     note = (
       <span className="flex items-center gap-2">
-        <Spinner size={12} /> Loading folders
+        <Spinner size={12} /> {t("addProject.loadingFolders")}
       </span>
     );
   } else if (data && !data.exists) {
-    note = props.clone ? "This folder does not exist yet. Cloning creates it." : "This folder does not exist yet. Press Enter to create it and add it.";
+    note = props.clone ? t("addProject.cloneCreatesFolder") : t("addProject.createFolderHint");
   } else if (data && rows.length === 0) {
     note = leaf
       ? props.clone
-        ? `Cloning creates ${leaf} here.`
-        : `No folder starts with “${leaf}”. Press Enter to create it.`
-      : "No folders here.";
+        ? t("addProject.cloningCreates", { name: leaf })
+        : t("addProject.noFolderStartsWith", { name: leaf })
+      : t("addProject.noFolders");
   }
 
   return (
@@ -529,7 +530,7 @@ function FolderBrowser(props: { initial: string; clone: string | null; onBack: (
           value={input}
           spellCheck={false}
           autoComplete="off"
-          aria-label={props.clone ? "Folder to clone into" : "Folder path"}
+          aria-label={props.clone ? t("addProject.folderToCloneInto") : t("addProject.folderPath")}
           role="combobox"
           aria-expanded
           aria-controls={listId}
@@ -548,8 +549,8 @@ function FolderBrowser(props: { initial: string; clone: string | null; onBack: (
         />
       </Header>
       <div className="h-[min(22rem,55vh)] overflow-y-auto p-1.5">
-        <p className="px-2.5 pt-1.5 pb-1 text-xs font-medium text-subtle">{props.clone ? "Clone into" : "Folders"}</p>
-        <ul ref={listRef} id={listId} role="listbox" aria-label="Folders">
+        <p className="px-2.5 pt-1.5 pb-1 text-xs font-medium text-subtle">{props.clone ? t("addProject.cloneInto") : t("addProject.folders")}</p>
+        <ul ref={listRef} id={listId} role="listbox" aria-label={t("addProject.folders")}>
           {rows.map((row, index) => (
             <li
               key={row.kind === "up" ? ".." : row.name}
@@ -582,10 +583,10 @@ function FolderBrowser(props: { initial: string; clone: string | null; onBack: (
       </div>
       <Footer
         hints={[
-          { keys: ["↑", "↓"], label: "Navigate" },
-          { keys: ["Enter"], label: highlighted ? "Open folder" : action },
-          { keys: ["Backspace"], label: "Back" },
-          { keys: ["Esc"], label: "Close" },
+          { keys: ["↑", "↓"], label: t("addProject.navigate") },
+          { keys: ["Enter"], label: highlighted ? t("addProject.openFolder") : action },
+          { keys: ["Backspace"], label: t("addProject.back") },
+          { keys: ["Esc"], label: t("addProject.close") },
         ]}
         right={
           data?.exists && !data.directory.startsWith("ssh://") ? (
@@ -614,7 +615,7 @@ function Header(props: { onBack?: () => void; icon?: ReactNode; action?: ReactNo
       ) : props.onBack ? (
         <button
           type="button"
-          aria-label="Back"
+          aria-label={t("addProject.back")}
           onClick={props.onBack}
           className="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg"
         >

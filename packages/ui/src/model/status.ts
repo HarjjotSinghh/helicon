@@ -1,4 +1,5 @@
 import type { ProjectView, SessionSummary } from "../types.js";
+import { t } from "../i18n/index.js";
 import type { ThreadFold } from "./fold.js";
 import { activeMonitors } from "./monitor.js";
 
@@ -16,13 +17,27 @@ export const STATUS_PRIORITY: Record<ThreadStatus, number> = {
 };
 
 export const STATUS_LABEL: Record<ThreadStatus, string> = {
-  approval: "Needs approval",
-  input: "Needs your answer",
-  running: "Working",
-  failed: "Failed",
-  unread: "Done, not seen yet",
-  watching: "Watching in the background",
-  idle: "Idle",
+  get approval() {
+    return t("status.approval");
+  },
+  get input() {
+    return t("status.input");
+  },
+  get running() {
+    return t("status.running");
+  },
+  get failed() {
+    return t("status.failed");
+  },
+  get unread() {
+    return t("status.unread");
+  },
+  get watching() {
+    return t("status.watching");
+  },
+  get idle() {
+    return t("status.idle");
+  },
 };
 
 export interface StatusContext {
@@ -170,11 +185,11 @@ export interface StatusGroup {
   entries: SidebarEntry[];
 }
 
-const STATUS_GROUPS: { id: StatusGroupId; label: string; statuses: ThreadStatus[] }[] = [
-  { id: "attention", label: "Needs you", statuses: ["approval", "input"] },
-  { id: "running", label: "Working", statuses: ["running"] },
-  { id: "review", label: "Ready for review", statuses: ["failed", "unread"] },
-  { id: "idle", label: "Idle", statuses: ["idle"] },
+const STATUS_GROUPS: { id: StatusGroupId; labelKey: "status.groupAttention" | "status.groupRunning" | "status.groupReview" | "status.groupIdle"; statuses: ThreadStatus[] }[] = [
+  { id: "attention", labelKey: "status.groupAttention", statuses: ["approval", "input"] },
+  { id: "running", labelKey: "status.groupRunning", statuses: ["running"] },
+  { id: "review", labelKey: "status.groupReview", statuses: ["failed", "unread"] },
+  { id: "idle", labelKey: "status.groupIdle", statuses: ["idle"] },
 ];
 
 /** Active threads by what they need; settled ones are left for `settledEntries`. */
@@ -182,7 +197,7 @@ export function groupByStatus(entries: SidebarEntry[]): StatusGroup[] {
   const active = entries.filter((e) => !isSettled(e));
   return STATUS_GROUPS.map((group) => ({
     id: group.id,
-    label: group.label,
+    label: t(group.labelKey),
     entries: active
       .filter((e) => group.statuses.includes(e.status))
       .sort((a, b) => (a.status !== b.status ? STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status] : activeOrder(a, b))),

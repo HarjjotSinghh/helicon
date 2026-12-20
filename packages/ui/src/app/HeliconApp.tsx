@@ -14,6 +14,7 @@ import { HeliconController, type Platform } from "../model/controller.js";
 import type { Notifier } from "../model/notify.js";
 import type { AppUpdater } from "../model/updates.js";
 import { zoomStepFromKey, type ZoomStep } from "../model/zoom-shortcut.js";
+import { t } from "../i18n/index.js";
 import { ControllerProvider, useApp, useController } from "./context.js";
 import { PanelContext, type PanelMode } from "./panel.js";
 import { installEditorClipboard, postToHost, setEditorHosted, useHostTheme } from "./host.js";
@@ -122,13 +123,13 @@ function RouteAnnouncer() {
     const state = controller.store.get();
     const route = state.route;
     if (route.kind === "thread") {
-      announce(`Opened thread ${state.sessions[route.sessionId]?.title ?? ""}`.trim());
+      announce(t("app.openedThread", { title: state.sessions[route.sessionId]?.title ?? "" }).trim());
     } else if (route.kind === "settings") {
-      announce("Settings");
+      announce(t("app.settings"));
     } else if (route.kind === "usage") {
-      announce("Usage");
+      announce(t("app.usage"));
     } else {
-      announce("New thread");
+      announce(t("app.newThread"));
     }
   }, [controller, key]);
   return null;
@@ -353,7 +354,7 @@ function Shell() {
       {narrow && !collapsed ? (
         <button
           type="button"
-          aria-label="Hide sidebar"
+          aria-label={t("app.hideSidebar")}
           tabIndex={-1}
           className="fixed inset-0 z-30 bg-black/30"
           onClick={() => controller.setSidebarCollapsed(true)}

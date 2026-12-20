@@ -1,4 +1,5 @@
 import { ArrowCounterClockwiseIcon, ArrowDownIcon, CaretRightIcon, EyeIcon, NotePencilIcon, SquareIcon, TerminalWindowIcon, WarningCircleIcon, XIcon } from "../ui/icons.js";
+import { t } from "../../i18n/index.js";
 import { wakeLabels } from "../../model/monitor.js";
 import { memo, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
@@ -13,7 +14,6 @@ import {
   formatSpeed,
   formatTokens,
   parseArgs,
-  plural,
   toolKind,
 } from "../../model/format.js";
 import { streamingSpeed, turnCosts, turnSpeeds, type TurnCost, type TurnSpeed } from "../../model/usage.js";
@@ -163,11 +163,11 @@ export function Transcript(props: { sessionId: string; thread: ThreadState }) {
         <div ref={scrollRef} className="h-full overflow-y-auto [scrollbar-gutter:stable_both-edges]">
           <section
             ref={contentRef}
-            aria-label="Conversation"
+            aria-label={t("transcript.conversation")}
             className="mx-auto flex w-full max-w-[776px] flex-col gap-8 px-4 pt-8 pb-10 @min-[520px]:px-6"
           >
             {thread.truncated ? (
-              <p className="text-center text-xs text-subtle">Earlier turns are not shown. Open the session in Muse to see the full history.</p>
+              <p className="text-center text-xs text-subtle">{t("transcript.truncatedNote")}</p>
             ) : null}
             {sideOf ? <SideOriginRow parentId={sideOf} /> : null}
             {thread.load === "loading" && empty ? <TranscriptSkeleton /> : null}
@@ -204,7 +204,7 @@ export function Transcript(props: { sessionId: string; thread: ThreadState }) {
               onClick={() => void scrollToBottom()}
               className="enter-up pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full bg-raised px-3 text-xs font-medium text-muted shadow-pop hover:text-fg"
             >
-              <ArrowDownIcon size={13} /> Latest
+              <ArrowDownIcon size={13} /> {t("transcript.latest")}
             </button>
           </div>
         ) : null}
@@ -298,7 +298,7 @@ const TurnBlock = memo(
       );
     }
     return (
-      <article className="flex flex-col gap-3" aria-label="Turn">
+      <article className="flex flex-col gap-3" aria-label={t("transcript.turn")}>
         {props.wake ? (
           <p className="flex items-center gap-2 text-xs text-subtle">
             <EyeIcon size={12} className="shrink-0 text-accent-text" aria-hidden="true" />
@@ -316,15 +316,15 @@ const TurnBlock = memo(
           // A failure the thread has since moved past stays in the record, but quietly.
           <p className="flex min-w-0 items-center gap-1.5 text-xs text-subtle">
             <WarningCircleIcon size={12} className="shrink-0 text-danger" />
-            <span className="shrink-0">Failed</span>
+            <span className="shrink-0">{t("transcript.failed")}</span>
             <span aria-hidden="true">·</span>
             <span className="min-w-0 truncate" title={info?.error?.message ?? undefined}>
-              {info?.error?.message ?? "The turn failed."}
+              {info?.error?.message ?? t("transcript.turnFailedDefault")}
             </span>
           </p>
         ) : failed ? (
           <TurnError
-            message={info?.error?.message ?? "The turn failed."}
+            message={info?.error?.message ?? t("transcript.turnFailedDefault")}
             kind={info?.error?.kind ?? null}
             retryable={info?.error?.retryable ?? true}
             prompt={props.isLast && !props.readOnly ? (turn.prompt?.displayText ?? turn.prompt?.text ?? null) : null}
@@ -336,8 +336,8 @@ const TurnBlock = memo(
         ) : null}
         {cancelled ? (
           <p className="flex items-center gap-1.5 text-xs text-subtle">
-            <SquareIcon weight="fill" size={11} /> Stopped
-            {info?.durationMs ? <span className="tabular-nums">after {formatDuration(info.durationMs)}</span> : null}
+            <SquareIcon weight="fill" size={11} /> {t("transcript.stopped")}
+            {info?.durationMs ? <span className="tabular-nums">{t("transcript.stoppedAfter", { duration: formatDuration(info.durationMs) })}</span> : null}
           </p>
         ) : null}
       </article>
@@ -448,14 +448,17 @@ function summarize(entries: MspItem[]): string {
     }
   }
   const parts: string[] = [];
-  if (edits) parts.push(plural(edits, "edit", "edits"));
-  if (commands) parts.push(plural(commands, "command", "commands"));
-  if (reads) parts.push(plural(reads, "file read", "files read"));
-  if (searches) parts.push(plural(searches, "search", "searches"));
-  if (goals) parts.push(plural(goals, "goal update", "goal updates"));
-  if (monitors) parts.push(plural(monitors, "monitor", "monitors"));
-  if (other) parts.push(plural(other, "tool call", "tool calls"));
-  return parts.join(", ");
+  if (edits) parts.push(edits === 1 ? t("transcript.summary.edit.one", { count: edits }) : t("transcript.summary.edit.other", { count: edits }));
+  if (commands)
+    parts.push(commands === 1 ? t("transcript.summary.command.one", { count: commands }) : t("transcript.summary.command.other", { count: commands }));
+  if (reads) parts.push(reads === 1 ? t("transcript.summary.read.one", { count: reads }) : t("transcript.summary.read.other", { count: reads }));
+  if (searches)
+    parts.push(searches === 1 ? t("transcript.summary.search.one", { count: searches }) : t("transcript.summary.search.other", { count: searches }));
+  if (goals) parts.push(goals === 1 ? t("transcript.summary.goalUpdate.one", { count: goals }) : t("transcript.summary.goalUpdate.other", { count: goals }));
+  if (monitors)
+    parts.push(monitors === 1 ? t("transcript.summary.monitor.one", { count: monitors }) : t("transcript.summary.monitor.other", { count: monitors }));
+  if (other) parts.push(other === 1 ? t("transcript.summary.toolCall.one", { count: other }) : t("transcript.summary.toolCall.other", { count: other }));
+  return parts.join(t("transcript.summarySeparator"));
 }
 
 function turnDuration(turn: TurnView): number | null {
@@ -491,7 +494,7 @@ function WorkLogHeader(props: { turn: TurnView; open: boolean; onToggle: () => v
       )}
     >
       <CaretRightIcon size={13} className={cn("shrink-0 transition-transform duration-200 ease-out", props.open && "rotate-90")} />
-      <span className="shrink-0">{duration !== null ? `Worked for ${formatDuration(duration)}` : "Work log"}</span>
+      <span className="shrink-0">{duration !== null ? t("transcript.workedFor", { duration: formatDuration(duration) }) : t("transcript.workLog")}</span>
       {summary ? (
         <>
           <span className="h-3 w-px shrink-0 bg-line-strong" aria-hidden="true" />
@@ -519,16 +522,16 @@ function LiveStatus(props: { turn: TurnView; gates: GateMap }) {
   const waiting = turn.entries.some((e) => props.gates[e.itemId]);
   const last = turn.entries[turn.entries.length - 1];
   const retry = turn.info?.retry;
-  let label = "Working";
+  let label = t("transcript.liveWorking");
   if (retry) {
-    label = `Retrying (attempt ${retry.nextAttempt} of ${retry.maxAttempts})`;
+    label = t("transcript.retrying", { next: retry.nextAttempt, max: retry.maxAttempts });
   } else if (last?.status === "inProgress" && last.kind === "toolCall") {
     const d = describeTool(last);
     label = d.subject && d.mono ? `${d.verb} ${d.subject.split("\n")[0]}` : d.verb;
   } else if (last?.status === "inProgress" && last.kind === "reasoning") {
-    label = "Thinking";
+    label = t("transcript.thinking");
   } else if (last?.kind === "agentMessage" && last.status === "inProgress") {
-    label = "Writing";
+    label = t("transcript.writing");
   }
   return (
     // Not a live region: the label and timer change every second. The thread's announcer says what matters.
@@ -536,7 +539,7 @@ function LiveStatus(props: { turn: TurnView; gates: GateMap }) {
       {waiting ? (
         <>
           <span className="attention-pulse size-2 rounded-full bg-warn" />
-          <span className="font-medium text-warn-text">Waiting for you below</span>
+          <span className="font-medium text-warn-text">{t("transcript.waitingBelow")}</span>
         </>
       ) : (
         <>
@@ -546,7 +549,7 @@ function LiveStatus(props: { turn: TurnView; gates: GateMap }) {
       )}
       {elapsed ? <span className="font-mono text-xs text-subtle tabular-nums">{elapsed}</span> : null}
       {speed !== null && !waiting ? (
-        <Tip label="Estimated from the text streaming now">
+        <Tip label={t("transcript.speedTip")}>
           <span tabIndex={0} className="font-mono text-xs text-subtle tabular-nums">
             ~{formatSpeed(speed)}
           </span>
@@ -570,9 +573,9 @@ function TurnFooter(props: { turn: TurnView; speed: TurnSpeed | null; cost: Turn
   return (
     <div className="flex h-6 items-center gap-1.5 text-xs text-subtle">
       {completed !== null ? (
-        <Tip label={`Completed ${formatFullDate(completed)}`}>
+        <Tip label={t("transcript.completedTip", { date: formatFullDate(completed) })}>
           <span tabIndex={0} className="tabular-nums">
-            Completed {formatClock(completed)}
+            {t("transcript.completed", { time: formatClock(completed) })}
           </span>
         </Tip>
       ) : null}
@@ -585,7 +588,7 @@ function TurnFooter(props: { turn: TurnView; speed: TurnSpeed | null; cost: Turn
       {props.speed ? (
         <>
           {completed !== null || (duration !== null && !hasWork) ? dot : null}
-          <Tip label={`${formatTokens(props.speed.outputTokens)} output tokens over ${formatDuration(props.speed.generationMs)} of model calls`}>
+          <Tip label={t("transcript.tokensTip", { tokens: formatTokens(props.speed.outputTokens), duration: formatDuration(props.speed.generationMs) })}>
             <span tabIndex={0} className="tabular-nums">
               {formatSpeed(props.speed.tokensPerSecond)}
             </span>
@@ -596,7 +599,19 @@ function TurnFooter(props: { turn: TurnView; speed: TurnSpeed | null; cost: Turn
         <>
           {completed !== null || props.speed || (duration !== null && !hasWork) ? dot : null}
           <Tip
-            label={`At API rates: ${formatTokens(props.cost.promptTokens)} in (${formatTokens(props.cost.cachedTokens)} cached), ${formatTokens(props.cost.outputTokens)} out${props.cost.complete ? "" : "; a call here has no published price"}`}
+            label={
+              props.cost.complete
+                ? t("transcript.costTip", {
+                    input: formatTokens(props.cost.promptTokens),
+                    cached: formatTokens(props.cost.cachedTokens),
+                    output: formatTokens(props.cost.outputTokens),
+                  })
+                : t("transcript.costTipIncomplete", {
+                    input: formatTokens(props.cost.promptTokens),
+                    cached: formatTokens(props.cost.cachedTokens),
+                    output: formatTokens(props.cost.outputTokens),
+                  })
+            }
           >
             <span tabIndex={0} className="tabular-nums">
               {formatCost(props.cost.cost, props.cost.currency ?? undefined)}
@@ -606,7 +621,7 @@ function TurnFooter(props: { turn: TurnView; speed: TurnSpeed | null; cost: Turn
         </>
       ) : null}
       <span className="ml-0.5 opacity-0 transition-opacity duration-150 group-hover/final:opacity-100 focus-within:opacity-100">
-        <CopyButton text={props.turn.final?.text ?? ""} label="Copy reply" />
+        <CopyButton text={props.turn.final?.text ?? ""} label={t("transcript.copyReply")} />
       </span>
     </div>
   );
@@ -633,13 +648,13 @@ function PromptBubble(props: { item: MspItem; sentAt: number | null; files?: Att
           <div className="flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/prompt:opacity-100 focus-within:opacity-100">
             {long ? (
               <button type="button" onClick={() => setExpanded((v) => !v)} className="rounded-md px-1.5 py-0.5 text-xs text-subtle hover:bg-hover hover:text-fg">
-                {expanded ? "Show less" : "Show all"}
+                {expanded ? t("transcript.showLess") : t("transcript.showAll")}
               </button>
             ) : null}
-            <CopyButton text={text} label="Copy prompt" />
+            <CopyButton text={text} label={t("transcript.copyPrompt")} />
           </div>
           {props.sentAt !== null ? (
-            <Tip label={`Sent ${formatFullDate(props.sentAt)}`}>
+            <Tip label={t("transcript.sentTip", { date: formatFullDate(props.sentAt) })}>
               <span tabIndex={0} className="px-1 text-xs text-subtle tabular-nums">
                 {formatClock(props.sentAt)}
               </span>
@@ -660,22 +675,22 @@ function ShellRunRow(props: { run: ShellRun; sessionId: string }) {
   const failed = run.exitCode !== 0;
   const output = run.output.trim();
   return (
-    <section className="enter-up flex flex-col gap-1.5" aria-label={`Command ${run.command}`}>
+    <section className="enter-up flex flex-col gap-1.5" aria-label={t("transcript.shellRun.commandLabel", { command: run.command })}>
       <div className="flex items-center gap-2">
         <TerminalWindowIcon size={14} className="shrink-0 text-subtle" />
-        <span className="shrink-0 text-xs text-muted">You ran</span>
+        <span className="shrink-0 text-xs text-muted">{t("transcript.shellRun.youRan")}</span>
         <code className="min-w-0 flex-1 truncate rounded-md bg-sunken px-1.5 py-0.5 font-mono text-xs text-fg">{run.command}</code>
-        {failed ? <span className="shrink-0 text-xs text-danger-text">Exit {run.exitCode ?? "?"}</span> : null}
+        {failed ? <span className="shrink-0 text-xs text-danger-text">{t("transcript.shellRun.exit", { code: run.exitCode ?? "?" })}</span> : null}
         {run.durationMs !== null ? (
           <span className="shrink-0 text-2xs text-subtle tabular-nums">{formatDuration(run.durationMs)}</span>
         ) : null}
-        <Tip label="Muse did not see this run; this sends it the command and its output">
+        <Tip label={t("transcript.shellRun.sendTip")}>
           <Button size="sm" variant="ghost" onClick={() => void controller.sendShellOutput(props.sessionId, run)}>
-            Send to Muse
+            {t("transcript.shellRun.sendToClaude")}
           </Button>
         </Tip>
       </div>
-      {output ? <CodeBlock code={run.truncated ? `[earlier output dropped]\n${output}` : output} language="text" className="my-0" /> : null}
+      {output ? <CodeBlock code={run.truncated ? `{t("transcript.earlierOutputDropped")}\n${output}` : output} language="text" className="my-0" /> : null}
     </section>
   );
 }
@@ -685,12 +700,18 @@ function ShellRunRow(props: { run: ShellRun; sessionId: string }) {
  * on its way out: once the host has acknowledged the turn the message is sent, and saying otherwise
  * reads as a message that never left.
  */
-const ECHO_LABEL: Record<LocalEcho["disposition"], string> = {
-  sending: "Sending",
-  started: "Sent",
-  queued: "Queued",
-  steered: "Adding to the current turn",
-};
+function echoLabel(disposition: LocalEcho["disposition"]): string {
+  switch (disposition) {
+    case "sending":
+      return t("transcript.echo.sending");
+    case "started":
+      return t("transcript.echo.sent");
+    case "queued":
+      return t("transcript.echo.queued");
+    case "steered":
+      return t("transcript.echo.steered");
+  }
+}
 
 function PendingPrompt(props: { echo: LocalEcho }) {
   const files = props.echo.attachments ?? [];
@@ -704,7 +725,7 @@ function PendingPrompt(props: { echo: LocalEcho }) {
       ) : null}
       <span className="flex items-center gap-1.5 text-2xs text-subtle">
         <Spinner size={9} />
-        {ECHO_LABEL[props.echo.disposition]}
+        {echoLabel(props.echo.disposition)}
       </span>
     </div>
   );
@@ -743,7 +764,7 @@ function TurnError(props: {
         } catch (error) {
           controller.toast(
             "error",
-            "Could not read the attached files again",
+            t("transcript.error.toastFiles"),
             error instanceof Error ? error.message : String(error),
           );
           return;
@@ -758,34 +779,32 @@ function TurnError(props: {
       <WarningCircleIcon size={16} className="mt-0.5 shrink-0 text-danger" />
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-fg">
-          {stuck ? "This thread cannot go on as it is" : login ? "Sign in to Muse Code first" : "This turn failed"}
+          {stuck ? t("transcript.error.stuckTitle") : login ? t("transcript.error.loginTitle") : t("transcript.error.turnFailedTitle")}
         </p>
         <p className="mt-0.5 text-sm break-words text-muted">
           {stuck
             ? stuck.message
             : login
-              ? "The muse CLI this project runs on is not signed in. Run this in a terminal (on the remote machine for an SSH project) and sign in with an account that has a Muse Code plan, then retry. Still signed out after that? Quit and reopen Helicon."
+              ? t("transcript.error.loginBody")
               : props.message}
         </p>
         {login ? (
           <div className="mt-2 flex items-center gap-2 rounded-lg bg-sunken py-1 pr-1 pl-3 font-mono text-xs text-fg shadow-[0_0_0_1px_var(--border)]">
             <span className="min-w-0 flex-1 truncate">muse login</span>
-            <CopyButton text="muse login" label="Copy command" />
+            <CopyButton text="muse login" label={t("transcript.copyCommand")} />
           </div>
         ) : null}
         {stuck || login ? <p className="mt-1 text-2xs break-words text-subtle">{props.message}</p> : null}
         {login ? (
           <p className="mt-1.5">
-            <HelpLink href={MUSE_HELP_URL}>Sign-in help</HelpLink>
+            <HelpLink href={MUSE_HELP_URL}>{t("transcript.signInHelp")}</HelpLink>
           </p>
         ) : null}
       </div>
       {stuck && stuck.remedy !== "none" && !props.readOnly ? (
         <Tip
           label={
-            stuck.remedy === "compact"
-              ? "Summarize the history, leave behind what cannot be sent, and carry on"
-              : "Start a thread beside this one, without the history that cannot be sent"
+            stuck.remedy === "compact" ? t("transcript.error.compactTip") : t("transcript.error.freshTip")
           }
         >
           <Button
@@ -805,17 +824,17 @@ function TurnError(props: {
           >
             {stuck.remedy === "compact" ? (
               <>
-                <ArrowCounterClockwiseIcon size={13} /> {props.prompt ? "Compact and retry" : "Compact this thread"}
+                <ArrowCounterClockwiseIcon size={13} /> {props.prompt ? t("transcript.error.compactAndRetry") : t("transcript.error.compactThread")}
               </>
             ) : (
               <>
-                <NotePencilIcon size={13} /> Start a fresh thread
+                <NotePencilIcon size={13} /> {t("transcript.error.freshThread")}
               </>
             )}
           </Button>
         </Tip>
       ) : stuck && stuck.remedy === "none" && !props.readOnly ? (
-        <Tip label="If the image you sent opens fine elsewhere, an older one in this thread is the unreadable one">
+        <Tip label={t("transcript.error.unreadableImageTip")}>
           <Button
             size="sm"
             variant="secondary"
@@ -825,22 +844,22 @@ function TurnError(props: {
               void controller.compactAndRetry(props.sessionId, null);
             }}
           >
-            <ArrowCounterClockwiseIcon size={13} /> Compact the thread
+            <ArrowCounterClockwiseIcon size={13} /> {t("transcript.error.compactTheThread")}
           </Button>
         </Tip>
       ) : props.prompt && (props.retryable || login) ? (
-        <Tip label={login ? "Send the same prompt again once you have signed in" : "Send the same prompt again"}>
+        <Tip label={login ? t("transcript.error.retryTipLogin") : t("transcript.error.retryTip")}>
           <Button
             size="sm"
             variant="secondary"
             onClick={() => again((files) => controller.retryTurn(props.sessionId, props.prompt as string, files))}
           >
-            <ArrowCounterClockwiseIcon size={13} /> Retry
+            <ArrowCounterClockwiseIcon size={13} /> {t("transcript.retry")}
           </Button>
         </Tip>
       ) : null}
-      <Tip label="Dismiss">
-        <IconButton size="sm" label="Dismiss this error" className="-mt-0.5 -mr-1 shrink-0" onClick={() => controller.dismissTurnError(props.sessionId, props.turnId)}>
+      <Tip label={t("transcript.dismiss")}>
+        <IconButton size="sm" label={t("transcript.dismissError")} className="-mt-0.5 -mr-1 shrink-0" onClick={() => controller.dismissTurnError(props.sessionId, props.turnId)}>
           <XIcon size={13} />
         </IconButton>
       </Tip>
@@ -855,27 +874,27 @@ function LoadError(props: { sessionId: string; message: string | null }) {
     <div className="flex items-start gap-3 rounded-xl bg-danger-soft px-3.5 py-3" role="alert">
       <WarningCircleIcon size={16} className="mt-0.5 shrink-0 text-danger" />
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-fg">{login ? "Sign in to Muse Code to open this thread" : "Could not open this thread"}</p>
+        <p className="text-sm font-medium text-fg">{login ? t("transcript.loadError.loginTitle") : t("transcript.loadError.title")}</p>
         <p className="mt-0.5 text-sm break-words text-muted">
           {login
-            ? "Opening this thread needs a signed-in Muse, and the muse CLI this project runs on is not signed in. Run this in a terminal (on the remote machine for an SSH project, inside WSL if Helicon uses WSL), sign in, then try again."
-            : (props.message ?? "Muse did not answer.")}
+            ? t("transcript.loadError.loginBody")
+            : (props.message ?? t("transcript.loadError.default"))}
         </p>
         {login ? (
           <>
             <div className="mt-2 flex items-center gap-2 rounded-lg bg-sunken py-1 pr-1 pl-3 font-mono text-xs text-fg shadow-[0_0_0_1px_var(--border)]">
               <span className="min-w-0 flex-1 truncate">muse login</span>
-              <CopyButton text="muse login" label="Copy command" />
+              <CopyButton text="muse login" label={t("transcript.copyCommand")} />
             </div>
             <p className="mt-1 text-2xs break-words text-subtle">{props.message}</p>
             <p className="mt-1.5">
-              <HelpLink href={MUSE_HELP_URL}>Sign-in help</HelpLink>
+              <HelpLink href={MUSE_HELP_URL}>{t("transcript.signInHelp")}</HelpLink>
             </p>
           </>
         ) : null}
       </div>
       <Button size="sm" onClick={() => void controller.loadThread(props.sessionId)}>
-        Try again
+        {t("transcript.tryAgain")}
       </Button>
     </div>
   );
@@ -884,9 +903,9 @@ function LoadError(props: { sessionId: string; message: string | null }) {
 function EmptyThread() {
   return (
     <div className="flex flex-col items-center pt-[14vh] text-center">
-      <p className="font-display text-2xl text-fg">A clean slate</p>
+      <p className="font-display text-2xl text-fg">{t("transcript.empty.title")}</p>
       <p className="mt-2 max-w-[44ch] text-sm text-muted">
-        Describe the change you want. Muse reads the project, runs what it needs, and asks before anything risky.
+        {t("transcript.empty.body")}
       </p>
     </div>
   );
@@ -894,7 +913,7 @@ function EmptyThread() {
 
 function TranscriptSkeleton() {
   return (
-    <div className="flex flex-col gap-8" aria-busy="true" aria-label="Loading thread">
+    <div className="flex flex-col gap-8" aria-busy="true" aria-label={t("transcript.loadingThread")}>
       {[0, 1].map((i) => (
         <div key={i} className="flex flex-col gap-3">
           <div className="ml-auto h-10 w-[46%] rounded-2xl bg-hover" />

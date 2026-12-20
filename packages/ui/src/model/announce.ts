@@ -1,4 +1,5 @@
 import type { ThreadFold } from "./fold.js";
+import { t } from "../i18n/index.js";
 import { describeApproval } from "./format.js";
 
 /**
@@ -37,12 +38,12 @@ export function threadSpeech(fold: ThreadFold): ThreadSpeech {
     const { title, detail } = describeApproval(request);
     const line = detail?.split("\n")[0]?.trim();
     const short = line && line.length > 80 ? `${line.slice(0, 80)}…` : line;
-    approvals[request.approvalId] = `Muse wants to ${lowerFirst(title)}${short ? `: ${short}` : ""}`;
+    approvals[request.approvalId] = `${t("announce.wantsTo", { title: lowerFirst(title) })}${short ? `: ${short}` : ""}`;
   }
   const questions: Record<string, string> = {};
   for (const request of Object.values(fold.userInputs)) {
     const first = request.questions?.[0]?.question;
-    questions[request.userInputId] = first ? `Muse has a question: ${first}` : "Muse has a question";
+    questions[request.userInputId] = first ? t("announce.questionWith", { question: first }) : t("announce.question");
   }
   const plan = (fold.meta.todoList ?? []).map((item) => ({ text: item.text, done: item.status === "completed" }));
   return { turnId: fold.activeTurnId, ended, approvals, questions, plan };
@@ -56,11 +57,11 @@ export function speechChanges(prev: ThreadSpeech, next: ThreadSpeech): string[] 
   const out: string[] = [];
   if (next.ended && next.ended.turnId !== prev.ended?.turnId) {
     if (next.ended.terminal === "failed") {
-      out.push(next.ended.error ? `The turn failed: ${next.ended.error}` : "The turn failed");
+      out.push(next.ended.error ? t("announce.turnFailedWith", { error: next.ended.error }) : t("announce.turnFailed"));
     } else if (next.ended.terminal === "cancelled") {
-      out.push("Stopped");
+      out.push(t("announce.stopped"));
     } else {
-      out.push("Muse finished");
+      out.push(t("announce.finished"));
     }
   }
   if (prev.plan.length === next.plan.length) {
@@ -68,13 +69,13 @@ export function speechChanges(prev: ThreadSpeech, next: ThreadSpeech): string[] 
     if (ticked.length > 0) {
       const done = next.plan.filter((step) => step.done).length;
       const names = ticked.map((step) => step.text).join(", ");
-      out.push(`Plan step done: ${names}. ${done} of ${next.plan.length} done`);
+      out.push(t("announce.planStepDone", { names, done, total: next.plan.length }));
     }
   } else if (next.plan.length > 0 && prev.plan.length === 0) {
-    out.push(`Muse made a plan with ${next.plan.length} ${next.plan.length === 1 ? "step" : "steps"}`);
+    out.push(t(next.plan.length === 1 ? "announce.planMade.one" : "announce.planMade.other", { count: next.plan.length }));
   }
   if (next.turnId && next.turnId !== prev.turnId) {
-    out.push("Muse is working");
+    out.push(t("announce.working"));
   }
   for (const [id, text] of Object.entries(next.approvals)) {
     if (!(id in prev.approvals)) {

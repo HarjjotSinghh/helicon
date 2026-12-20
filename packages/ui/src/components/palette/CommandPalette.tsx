@@ -3,6 +3,7 @@ import { ArrowClockwiseIcon, ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, Fol
 import { useMemo, type ReactNode } from "react";
 import { useApp, useController, useNow } from "../../app/context.js";
 import { useImeGuard } from "../../app/ime.js";
+import { t } from "../../i18n/index.js";
 import { basename, relativeTime } from "../../model/format.js";
 import { STATUS_LABEL, threadStatus } from "../../model/status.js";
 import { Modal } from "../ui/overlays.js";
@@ -54,12 +55,12 @@ export function CommandPalette() {
     <Modal
       open={open}
       onOpenChange={(next) => controller.setPaletteOpen(next)}
-      title="Search threads, projects and actions"
+      title={t("palette.searchLabel")}
       hideTitle
       bare
       className="top-[12%] w-[min(620px,calc(100%-16px))] overflow-hidden"
     >
-      <Command loop label="Search threads, projects and actions">
+      <Command loop label={t("palette.searchLabel")}>
         <div className="flex items-center gap-2.5 border-b border-line px-4">
           <MagnifyingGlassIcon size={16} className="shrink-0 text-subtle" />
           <Command.Input
@@ -72,63 +73,63 @@ export function CommandPalette() {
                 event.stopPropagation();
               }
             }}
-            placeholder="Search threads, projects and actions"
+            placeholder={t("palette.searchLabel")}
             className="h-12 min-w-0 flex-1 bg-transparent text-base text-fg outline-none placeholder:text-subtle"
           />
         </div>
         <Command.List className="max-h-[min(440px,62vh)] overflow-y-auto p-1.5">
-          <Command.Empty className="px-3 py-10 text-center text-sm text-muted">Nothing matches that search.</Command.Empty>
-          <Command.Group heading="Actions" className={GROUP}>
-            <Item value="New thread" icon={<NotePencilIcon size={15} />} onSelect={() => run(() => controller.newThread())} hint={<Shortcut keys={NEW_THREAD_KEYS} />}>
-              New thread
+          <Command.Empty className="px-3 py-10 text-center text-sm text-muted">{t("palette.nothingMatches")}</Command.Empty>
+          <Command.Group heading={t("palette.actions")} className={GROUP}>
+            <Item value={t("palette.newThread")} icon={<NotePencilIcon size={15} />} onSelect={() => run(() => controller.newThread())} hint={<Shortcut keys={NEW_THREAD_KEYS} />}>
+              {t("palette.newThread")}
             </Item>
-            <Item value="Add project folder" icon={<FolderPlusIcon size={15} />} onSelect={() => run(() => controller.setAddProjectOpen(true))}>
-              Add project
+            <Item value={t("palette.addProjectValue")} icon={<FolderPlusIcon size={15} />} onSelect={() => run(() => controller.setAddProjectOpen(true))}>
+              {t("palette.addProject")}
             </Item>
-            <Item value="Refresh threads from Muse" icon={<ArrowsClockwiseIcon size={15} />} onSelect={() => run(() => void controller.discoverAll())}>
-              Refresh threads from Muse
+            <Item value={t("palette.refreshThreads")} icon={<ArrowsClockwiseIcon size={15} />} onSelect={() => run(() => void controller.discoverAll())}>
+              {t("palette.refreshThreads")}
             </Item>
             <Item
-              value={groupBy === "project" ? "Group sidebar by status" : "Group sidebar by project"}
+              value={groupBy === "project" ? t("palette.groupByStatus") : t("palette.groupByProject")}
               icon={<StackIcon size={15} />}
               onSelect={() => run(() => controller.setGroupBy(groupBy === "project" ? "status" : "project"))}
             >
-              {groupBy === "project" ? "Group sidebar by status" : "Group sidebar by project"}
+              {groupBy === "project" ? t("palette.groupByStatus") : t("palette.groupByProject")}
             </Item>
-            <Item value="Toggle sidebar" icon={<SidebarSimpleIcon size={15} />} onSelect={() => run(() => controller.toggleSidebar())} hint={<Shortcut keys={[MOD, "B"]} />}>
-              Toggle sidebar
+            <Item value={t("palette.toggleSidebar")} icon={<SidebarSimpleIcon size={15} />} onSelect={() => run(() => controller.toggleSidebar())} hint={<Shortcut keys={[MOD, "B"]} />}>
+              {t("palette.toggleSidebar")}
             </Item>
-            <Item value="Theme system" keywords={["appearance"]} icon={<MonitorIcon size={15} />} onSelect={() => run(() => controller.setTheme("system"))}>
-              Use system theme
+            <Item value={t("palette.themeSystemValue")} keywords={["appearance"]} icon={<MonitorIcon size={15} />} onSelect={() => run(() => controller.setTheme("system"))}>
+              {t("palette.useSystemTheme")}
             </Item>
-            <Item value="Theme light" keywords={["appearance"]} icon={<SunIcon size={15} />} onSelect={() => run(() => controller.setTheme("light"))}>
-              Use light theme
+            <Item value={t("palette.themeLightValue")} keywords={["appearance"]} icon={<SunIcon size={15} />} onSelect={() => run(() => controller.setTheme("light"))}>
+              {t("palette.useLightTheme")}
             </Item>
-            <Item value="Theme dark" keywords={["appearance"]} icon={<MoonIcon size={15} />} onSelect={() => run(() => controller.setTheme("dark"))}>
-              Use dark theme
+            <Item value={t("palette.themeDarkValue")} keywords={["appearance"]} icon={<MoonIcon size={15} />} onSelect={() => run(() => controller.setTheme("dark"))}>
+              {t("palette.useDarkTheme")}
             </Item>
-            <Item value="Zoom in" keywords={["appearance", "bigger", "font size"]} icon={<MagnifyingGlassPlusIcon size={15} />} onSelect={() => run(() => controller.zoomIn())} hint={<Shortcut keys={[MOD, "+"]} />}>
-              Zoom in
+            <Item value={t("palette.zoomIn")} keywords={["appearance", "bigger", "font size"]} icon={<MagnifyingGlassPlusIcon size={15} />} onSelect={() => run(() => controller.zoomIn())} hint={<Shortcut keys={[MOD, "+"]} />}>
+              {t("palette.zoomIn")}
             </Item>
-            <Item value="Zoom out" keywords={["appearance", "smaller", "font size"]} icon={<MagnifyingGlassMinusIcon size={15} />} onSelect={() => run(() => controller.zoomOut())} hint={<Shortcut keys={[MOD, "-"]} />}>
-              Zoom out
+            <Item value={t("palette.zoomOut")} keywords={["appearance", "smaller", "font size"]} icon={<MagnifyingGlassMinusIcon size={15} />} onSelect={() => run(() => controller.zoomOut())} hint={<Shortcut keys={[MOD, "-"]} />}>
+              {t("palette.zoomOut")}
             </Item>
-            <Item value="Reset zoom" keywords={["appearance", "100%"]} icon={<ArrowCounterClockwiseIcon size={15} />} onSelect={() => run(() => controller.resetZoom())} hint={<Shortcut keys={[MOD, "0"]} />}>
-              Reset zoom
+            <Item value={t("palette.resetZoom")} keywords={["appearance", "100%"]} icon={<ArrowCounterClockwiseIcon size={15} />} onSelect={() => run(() => controller.resetZoom())} hint={<Shortcut keys={[MOD, "0"]} />}>
+              {t("palette.resetZoom")}
             </Item>
             {updates?.status === "ready" ? (
-              <Item value="Restart to update" keywords={["update", "install", "version"]} icon={<ArrowClockwiseIcon size={15} />} onSelect={() => run(() => controller.restartToUpdate())}>
-                Restart to install Helicon {updates.update?.version ?? ""}
+              <Item value={t("palette.restartToUpdate")} keywords={["update", "install", "version"]} icon={<ArrowClockwiseIcon size={15} />} onSelect={() => run(() => controller.restartToUpdate())}>
+                {t("palette.restartInstall", { version: updates.update?.version ?? "" })}
               </Item>
             ) : null}
             {updates ? (
-              <Item value="Check for updates" keywords={["update", "version"]} icon={<ArrowsClockwiseIcon size={15} />} onSelect={() => run(() => controller.checkForUpdates())}>
-                Check for updates
+              <Item value={t("palette.checkUpdates")} keywords={["update", "version"]} icon={<ArrowsClockwiseIcon size={15} />} onSelect={() => run(() => controller.checkForUpdates())}>
+                {t("palette.checkUpdates")}
               </Item>
             ) : null}
           </Command.Group>
           {sorted.length > 0 ? (
-            <Command.Group heading="Threads" className={GROUP}>
+            <Command.Group heading={t("palette.threads")} className={GROUP}>
               {sorted.map((session) => {
                 const status = threadStatus(session, {
                   fold: threads[session.sessionId]?.fold ?? null,
@@ -148,9 +149,9 @@ export function CommandPalette() {
                     <span className="truncate">{session.title}</span>
                     <span className="sr-only">, {STATUS_LABEL[status]}</span>
                     {session.sandboxDisabled === true ? (
-                      <span title="Sandbox off" className="flex shrink-0 items-center gap-1 text-warn-text">
+                      <span title={t("palette.sandboxOffTitle")} className="flex shrink-0 items-center gap-1 text-warn-text">
                         <ShieldSlashIcon size={12} aria-hidden="true" />
-                        <span className="sr-only">, sandbox off</span>
+                        <span className="sr-only">{t("palette.sandboxOffSr")}</span>
                       </span>
                     ) : null}
                     <span className="shrink-0 truncate text-xs text-subtle">{basename(session.cwd)}</span>
@@ -160,15 +161,15 @@ export function CommandPalette() {
             </Command.Group>
           ) : null}
           {projects.length > 0 ? (
-            <Command.Group heading="Projects" className={GROUP}>
+            <Command.Group heading={t("palette.projects")} className={GROUP}>
               {projects.map((project) => (
                 <Item
                   key={project.cwd}
-                  value={`New thread in ${project.displayName} ${project.cwd}`}
+                  value={`${t("palette.newThreadIn", { name: project.displayName })} ${project.cwd}`}
                   icon={<FolderIcon size={15} />}
                   onSelect={() => run(() => controller.newThread(project.cwd))}
                 >
-                  <span className="truncate">New thread in {project.displayName}</span>
+                  <span className="truncate">{t("palette.newThreadIn", { name: project.displayName })}</span>
                   <span className="truncate text-xs text-subtle">{project.cwd}</span>
                 </Item>
               ))}

@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useApp, useController } from "../../app/context.js";
 import { CHANGELOG, CHANGELOG_URL, highlights, newEntries, runningVersion } from "../../model/changelog.js";
+import { t } from "../../i18n/index.js";
 import { ArrowSquareOutIcon, ScrollIcon, XIcon } from "../ui/icons.js";
 
 const EASE_OUT: [number, number, number, number] = [0.23, 1, 0.32, 1];
@@ -64,11 +65,11 @@ export function WhatsNew() {
             </span>
             <div className="min-w-0 flex-1 pt-0.5">
               <h2 id={titleId} className="text-sm leading-5 font-medium text-fg">
-                What's new in v{version}
+                {t("whatsNew.title", { version })}
               </h2>
               {entries.length > 1 ? (
                 <p className="mt-0.5 text-xs leading-4 text-muted tabular-nums">
-                  {entries.length} releases since v{seen}
+                  {t("whatsNew.releasesSince", { count: entries.length, seen: seen ?? "" })}
                 </p>
               ) : null}
               <ul className="mt-2 flex flex-col gap-1.5">
@@ -85,12 +86,12 @@ export function WhatsNew() {
                 rel="noreferrer noopener"
                 className="mt-2.5 inline-flex h-7 items-center gap-1.5 rounded-full bg-active px-3 text-xs font-medium text-fg transition-colors hover:bg-hover"
               >
-                Full changelog <ArrowSquareOutIcon size={12} />
+                {t("whatsNew.fullChangelog")} <ArrowSquareOutIcon size={12} />
               </a>
             </div>
             <button
               type="button"
-              aria-label="Dismiss what's new"
+              aria-label={t("whatsNew.dismiss")}
               onClick={close}
               className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-subtle transition-colors hover:bg-hover hover:text-fg"
             >

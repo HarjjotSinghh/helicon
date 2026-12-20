@@ -1,4 +1,5 @@
 import type { ApprovalRequest, CuaBrowser, CuaDataFact, CuaStep, MspItem } from "../types.js";
+import { t, type MsgKey } from "../i18n/index.js";
 import { GOAL_TOOLS } from "./goal.js";
 
 /** Compact relative time for sidebars: now, 4m, 3h, 2d, 3w, then a short date. */
@@ -12,7 +13,7 @@ export function relativeTime(iso: string | null | undefined, now = Date.now()): 
   }
   const seconds = Math.max(0, (now - then) / 1000);
   if (seconds < 45) {
-    return "now";
+    return t("format.now");
   }
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) {
@@ -315,20 +316,20 @@ export interface ToolDescription {
   note: string | null;
 }
 
-const VERBS: Record<ToolKind, [string, string]> = {
-  shell: ["Ran", "Running"],
-  read: ["Read", "Reading"],
-  edit: ["Edited", "Editing"],
-  write: ["Wrote", "Writing"],
-  search: ["Searched for", "Searching for"],
-  list: ["Listed", "Listing"],
-  web: ["Fetched", "Fetching"],
-  question: ["Asked you", "Asking you"],
-  plan: ["Updated the plan", "Updating the plan"],
-  agent: ["Delegated", "Delegating"],
-  goal: ["Updated the goal", "Updating the goal"],
-  monitor: ["Watched", "Watching"],
-  generic: ["Used", "Using"],
+const VERBS: Record<ToolKind, [MsgKey, MsgKey]> = {
+  shell: ["format.verbShellPast", "format.verbShellPresent"],
+  read: ["format.verbReadPast", "format.verbReadPresent"],
+  edit: ["format.verbEditPast", "format.verbEditPresent"],
+  write: ["format.verbWritePast", "format.verbWritePresent"],
+  search: ["format.verbSearchPast", "format.verbSearchPresent"],
+  list: ["format.verbListPast", "format.verbListPresent"],
+  web: ["format.verbWebPast", "format.verbWebPresent"],
+  question: ["format.verbQuestionPast", "format.verbQuestionPresent"],
+  plan: ["format.verbPlanPast", "format.verbPlanPresent"],
+  agent: ["format.verbAgentPast", "format.verbAgentPresent"],
+  goal: ["format.verbGoalPast", "format.verbGoalPresent"],
+  monitor: ["format.verbMonitorPast", "format.verbMonitorPresent"],
+  generic: ["format.verbUsePast", "format.verbUsePresent"],
 };
 
 /** The tool's own label for its current status, when Muse sent a complete one. */
@@ -345,13 +346,13 @@ export function describeTool(item: MspItem): ToolDescription {
   const args = parseArgs(item.args);
   const kind = toolKind(item.tool, args);
   const running = item.status === "inProgress";
-  const verb = VERBS[kind][running ? 1 : 0];
+  const verb = t(VERBS[kind][running ? 1 : 0]);
   const note = pickString(args, ["description", "reason", "explanation"]);
   switch (kind) {
     case "monitor": {
       const command = pickString(args, ["command", "cmd"]);
       const description = pickString(args, ["description"]);
-      const verbFor = item.status === "cancelled" ? "Stopped watching" : verb;
+      const verbFor = item.status === "cancelled" ? t("format.verbMonitorStopped") : verb;
       return { kind, verb: verbFor, subject: description ?? command, mono: !description, note: description ? command : null };
     }
     case "shell":
@@ -372,7 +373,7 @@ export function describeTool(item: MspItem): ToolDescription {
       }
       return {
         kind,
-        verb: running ? "Searching the web for" : "Searched the web for",
+        verb: running ? t("format.verbWebSearchPresent") : t("format.verbWebSearchPast"),
         subject: pickString(args, PATTERN_KEYS),
         mono: false,
         note,
@@ -395,13 +396,13 @@ export function describeTool(item: MspItem): ToolDescription {
       return { kind, verb, subject: pickString(args, ["description", "prompt", "objective", "task"]), mono: false, note: null };
     case "goal": {
       if (item.tool === "create_goal") {
-        return { kind, verb: running ? "Setting a goal" : "Set a goal", subject: pickString(args, ["objective"]), mono: false, note: null };
+        return { kind, verb: running ? t("format.verbGoalSetPresent") : t("format.verbGoalSetPast"), subject: pickString(args, ["objective"]), mono: false, note: null };
       }
       if (item.tool === "report_progress") {
         const percent = args && typeof args["percent_complete"] === "number" ? `${Math.round(args["percent_complete"])}%` : null;
         return {
           kind,
-          verb: running ? "Reporting progress" : "Reported progress",
+          verb: running ? t("format.verbProgressPresent") : t("format.verbProgressPast"),
           subject: percent,
           mono: false,
           note: pickString(args, ["current_work", "next_work"]),
@@ -411,13 +412,13 @@ export function describeTool(item: MspItem): ToolDescription {
         const status = pickString(args, ["status"]);
         return {
           kind,
-          verb: running ? "Updating the goal" : "Marked the goal",
-          subject: status === "complete" ? "done" : status,
+          verb: running ? t("format.verbGoalUpdatePresent") : t("format.verbGoalMarkPast"),
+          subject: status === "complete" ? t("format.goalDone") : status,
           mono: false,
           note: null,
         };
       }
-      return { kind, verb: running ? "Checking the goal" : "Checked the goal", subject: null, mono: false, note: null };
+      return { kind, verb: running ? t("format.verbGoalCheckPresent") : t("format.verbGoalCheckPast"), subject: null, mono: false, note: null };
     }
     default: {
       const firstString = args ? Object.values(args).find((v): v is string => typeof v === "string" && v.length < 160) : null;
@@ -427,8 +428,8 @@ export function describeTool(item: MspItem): ToolDescription {
       }
       return {
         kind,
-        verb: running ? "Using" : "Used",
-        subject: item.tool ? humanize(item.tool) : "a tool",
+        verb: running ? t("format.verbUsePresent") : t("format.verbUsePast"),
+        subject: item.tool ? humanize(item.tool) : t("format.aTool"),
         mono: false,
         note: firstString ?? null,
       };
@@ -756,37 +757,37 @@ export function describeApproval(request: ApprovalRequest): ApprovalDescription 
   const stagesCommand = subject.stages?.map((s) => s.argv.join(" ")).join(" | ");
   switch (subject.kind) {
     case "shell":
-      return { title: "Run a shell command", detail: subject.command ?? stagesCommand ?? request.rawArgs ?? null, mono: true };
+      return { title: t("format.approvalShell"), detail: subject.command ?? stagesCommand ?? request.rawArgs ?? null, mono: true };
     case "fileAccess": {
       const access = subject.access ? subject.access.toLowerCase() : "access";
-      const verb = access.includes("write") ? "Write to" : access.includes("read") ? "Read" : "Access";
-      return { title: `${verb} a file`, detail: subject.path ?? subject.target ?? null, mono: true };
+      const title = access.includes("write") ? t("format.approvalWriteFile") : access.includes("read") ? t("format.approvalReadFile") : t("format.approvalAccessFile");
+      return { title, detail: subject.path ?? subject.target ?? null, mono: true };
     }
     case "network": {
       const target = subject.host
         ? `${subject.protocol ? `${subject.protocol}://` : ""}${subject.host}${subject.port ? `:${subject.port}` : ""}`
         : (subject.target ?? null);
-      return { title: "Connect to the network", detail: target, mono: true };
+      return { title: t("format.approvalNetwork"), detail: target, mono: true };
     }
     case "process":
-      return { title: "Start a process", detail: subject.command ?? subject.target ?? stagesCommand ?? null, mono: true };
+      return { title: t("format.approvalProcess"), detail: subject.command ?? subject.target ?? stagesCommand ?? null, mono: true };
     case "tool":
       return {
-        title: `Use the ${humanize(subject.toolName ?? request.toolName ?? "tool").toLowerCase()} tool`,
+        title: t("format.approvalUseTool", { name: humanize(subject.toolName ?? request.toolName ?? "tool").toLowerCase() }),
         detail: request.rawArgs ?? null,
         mono: true,
       };
     case "computerUseTakeover":
       return {
-        title: "Take over Computer Use",
+        title: t("format.approvalTakeover"),
         detail: subject.holder?.sessionLabel
-          ? `Another session is using it now: ${quoteAppText(subject.holder.sessionLabel)}`
-          : "Another session is using it now",
+          ? t("format.takeoverInUseBy", { label: quoteAppText(subject.holder.sessionLabel) })
+          : t("format.takeoverInUse"),
         mono: false,
       };
     default:
       return {
-        title: `Allow ${humanize(subject.kind).toLowerCase()}`,
+        title: t("format.approvalAllow", { kind: humanize(subject.kind).toLowerCase() }),
         detail: subject.command ?? subject.path ?? subject.target ?? request.rawArgs ?? null,
         mono: true,
       };
@@ -817,27 +818,27 @@ export function describeCuaStep(step: CuaStep): string {
     return `${action} ${step.chord}`;
   }
   if (step.point) {
-    return `${action} at ${step.point.x}, ${step.point.y}`;
+    return `${action} ${t("format.cuaAt", { x: step.point.x, y: step.point.y })}`;
   }
   return action;
 }
 
 /** The notices a Computer Use card shows for a browser, one line each. The browser's name comes from the host, so it is cleaned and capped. */
 export function describeCuaBrowser(browser: CuaBrowser): string[] {
-  const name = plainAppText(browser.name ?? "").slice(0, 40) || "this browser";
+  const name = plainAppText(browser.name ?? "").slice(0, 40) || t("format.thisBrowser");
   const lines: string[] = [];
   if (browser.firstUse) {
-    lines.push(`Computer Use hasn't used ${name} on this computer before. It will act as you, signed in to your accounts.`);
+    lines.push(t("format.cuaFirstUse", { name }));
   }
   if (browser.windowConsent) {
-    lines.push(`Computer Use will open its own window in ${name} and bring ${name} to the front. It asks once per session.`);
+    lines.push(t("format.cuaWindowConsent", { name }));
   }
   return lines;
 }
 
 const SECRET_KINDS: Record<string, string> = {
-  github_token: "a GitHub token",
-  secret_named_value: "a secret value",
+  github_token: "format.secretGithubToken",
+  secret_named_value: "format.secretValue",
 };
 
 /**
@@ -846,19 +847,20 @@ const SECRET_KINDS: Record<string, string> = {
  */
 export function describeCuaData(fact: CuaDataFact): string {
   if (fact.kind !== "secret") {
-    return "Sends data Muse couldn't describe";
+    return t("format.cuaUndescribed");
   }
-  const what = (fact.secretKind && SECRET_KINDS[fact.secretKind]) || "a secret";
+  const whatKey = fact.secretKind ? SECRET_KINDS[fact.secretKind] : undefined;
+  const what = whatKey ? t(whatKey as MsgKey) : t("format.secretGeneric");
   const { chars, last4, prefix } = fact.mask ?? {};
   const shown = prefix || last4 ? `${plainAppText(prefix ?? "").slice(0, 40)}…${plainAppText(last4 ?? "").slice(0, 4)}` : "";
-  const length = Number.isFinite(chars) && chars! > 0 ? `(${chars} chars)` : "";
-  return ["Sends", what, shown, length].filter(Boolean).join(" ");
+  const length = Number.isFinite(chars) && chars! > 0 ? t("format.cuaChars", { chars: chars as number }) : "";
+  return [t("format.sends"), what, shown, length].filter(Boolean).join(" ");
 }
 
 /** Strip the provider tier suffix for display; the tier gets its own badge. */
 export function modelDisplayName(modelId: string | null | undefined): string {
   if (!modelId) {
-    return "Default model";
+    return t("format.defaultModel");
   }
   return modelId.replace(/-contributor$/i, "");
 }

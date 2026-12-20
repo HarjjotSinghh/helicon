@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion, type Transition } from "moti
 import type { ReactNode } from "react";
 import { useApp, useController } from "../../app/context.js";
 import type { Toast } from "../../model/store.js";
+import { t } from "../../i18n/index.js";
 import { cn } from "./primitives.js";
 
 const STACK_SPRING: Transition = { type: "spring", stiffness: 420, damping: 34, mass: 0.75 };
@@ -76,7 +77,7 @@ export function Toasts(props: { leading?: ReactNode }) {
               </div>
               <button
                 type="button"
-                aria-label="Dismiss"
+                aria-label={t("ui.dismiss")}
                 onClick={() => controller.dismissToast(toast.id)}
                 className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-subtle transition-colors hover:bg-hover hover:text-fg"
               >

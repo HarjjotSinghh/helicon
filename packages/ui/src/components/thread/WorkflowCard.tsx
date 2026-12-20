@@ -1,4 +1,5 @@
 import { ArrowCounterClockwiseIcon, CaretDownIcon, FlowArrowIcon, PauseIcon, PlayIcon, SkipForwardIcon, SquareHalfIcon, StopCircleIcon } from "../ui/icons.js";
+import { t } from "../../i18n/index.js";
 import { memo, useMemo, useState } from "react";
 import { useApp, useController } from "../../app/context.js";
 import { formatDuration, formatTokens, humanize } from "../../model/format.js";
@@ -37,11 +38,11 @@ function toneOf(view: WorkflowView): Tone {
 
 /** Muse keeps a paused run `inProgress` and flags it, so the raw status would read "In progress". */
 function statusLabel(view: WorkflowView): string {
-  return view.running ? "Running" : view.paused ? "Paused" : humanize(view.status);
+  return view.running ? t("workflow.running") : view.paused ? t("workflow.paused") : humanize(view.status);
 }
 
 function time(ms: number | null): string {
-  return ms === null ? "Not known" : formatDuration(ms) || "0s";
+  return ms === null ? t("workflow.notKnown") : formatDuration(ms) || "0s";
 }
 
 /**
@@ -62,7 +63,7 @@ export const WorkflowCard = memo(function WorkflowCard(props: { item: MspItem; s
   const tone = toneOf(view);
   const percent = view.used > 0 ? ((view.done + view.failed) / view.used) * 100 : 0;
   return (
-    <section aria-label="Workflow" className="enter-up overflow-hidden rounded-2xl bg-raised shadow-card">
+    <section aria-label={t("workflow.workflow")} className="enter-up overflow-hidden rounded-2xl bg-raised shadow-card">
       <button
         type="button"
         aria-expanded={open}
@@ -70,13 +71,13 @@ export const WorkflowCard = memo(function WorkflowCard(props: { item: MspItem; s
         className="flex h-10 w-full items-center gap-2.5 px-3.5 text-left transition-colors hover:bg-hover"
       >
         <FlowArrowIcon size={15} className="shrink-0 text-subtle" />
-        <span className="shrink-0 text-sm font-medium text-fg">Workflow</span>
+        <span className="shrink-0 text-sm font-medium text-fg">{t("workflow.workflow")}</span>
         <span className={cn("shrink-0 rounded-md px-1.5 py-px text-2xs font-medium", PILL[tone])}>
           {statusLabel(view)}
         </span>
         {view.used > 0 ? (
           <span className="shrink-0 text-xs text-subtle tabular-nums">
-            {view.done + view.failed} of {view.used}
+            {t("workflow.progressCount", { done: view.done + view.failed, total: view.used })}
           </span>
         ) : null}
         {!open ? <span className="min-w-0 truncate text-xs text-muted">{view.objective ?? view.label}</span> : null}
@@ -92,7 +93,7 @@ export const WorkflowCard = memo(function WorkflowCard(props: { item: MspItem; s
           {view.used > 0 ? (
             <div
               role="progressbar"
-              aria-label="Agents finished"
+              aria-label={t("workflow.agentsFinished")}
               aria-valuemin={0}
               aria-valuemax={view.used}
               aria-valuenow={view.done + view.failed}
@@ -102,20 +103,22 @@ export const WorkflowCard = memo(function WorkflowCard(props: { item: MspItem; s
             </div>
           ) : null}
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs sm:grid-cols-4">
-            <Metric label="Agents" value={String(view.used)} />
-            <Metric label={view.running || view.paused ? "Working" : "Done"} value={String(view.running || view.paused ? view.working : view.done)} />
-            <Metric label="Tool calls" value={view.toolCalls === null ? "Not known" : String(view.toolCalls)} />
-            <Metric label="Longest agent" value={time(view.longestMs)} />
+            <Metric label={t("workflow.agents")} value={String(view.used)} />
+            <Metric label={view.running || view.paused ? t("workflow.working") : t("workflow.doneLabel")} value={String(view.running || view.paused ? view.working : view.done)} />
+            <Metric label={t("workflow.toolCalls")} value={view.toolCalls === null ? t("workflow.notKnown") : String(view.toolCalls)} />
+            <Metric label={t("workflow.longestAgent")} value={time(view.longestMs)} />
           </dl>
           {view.failed > 0 ? (
             <p className="mt-2 text-xs text-warn-text">
-              {view.failed} of {view.used} {view.failed === 1 ? "agent" : "agents"} did not finish.
+              {view.failed === 1
+                ? t("workflow.failedNote.one", { failed: view.failed, total: view.used })
+                : t("workflow.failedNote.other", { failed: view.failed, total: view.used })}
             </p>
           ) : null}
-          {view.paused ? <p className="mt-2 text-xs text-muted">Paused. Resume it, or cancel the run.</p> : null}
+          {view.paused ? <p className="mt-2 text-xs text-muted">{t("workflow.pausedNote")}</p> : null}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button size="sm" variant="ghost" onClick={() => setDetail(true)}>
-              <SquareHalfIcon size={13} /> Details
+              <SquareHalfIcon size={13} /> {t("workflow.details")}
             </Button>
             {view.running && view.runId && sessionId ? <RunControl sessionId={sessionId} runId={view.runId} action="pause" /> : null}
             {view.paused && view.runId && sessionId ? <RunControl sessionId={sessionId} runId={view.runId} action="resume" /> : null}
@@ -126,7 +129,7 @@ export const WorkflowCard = memo(function WorkflowCard(props: { item: MspItem; s
       <Sheet
         open={detail}
         onOpenChange={setDetail}
-        title="Workflow"
+        title={t("workflow.workflow")}
         description={view.objective ?? view.label}
       >
         <Detail view={view} tone={tone} sessionId={sessionId} />
@@ -150,15 +153,15 @@ function RunControl(props: { sessionId: string; runId: string; action: "pause" |
     <Button size="sm" variant="ghost" loading={busy} onClick={() => void controller.workflowAction(props.sessionId, props.action, props.runId)}>
       {props.action === "pause" ? (
         <>
-          <PauseIcon size={13} /> Pause run
+          <PauseIcon size={13} /> {t("workflow.pauseRun")}
         </>
       ) : props.action === "resume" ? (
         <>
-          <PlayIcon size={13} /> Resume run
+          <PlayIcon size={13} /> {t("workflow.resumeRun")}
         </>
       ) : (
         <>
-          <StopCircleIcon size={13} /> Cancel run
+          <StopCircleIcon size={13} /> {t("workflow.cancelRun")}
         </>
       )}
     </Button>
@@ -172,28 +175,28 @@ function Detail(props: { view: WorkflowView; tone: Tone; sessionId?: string }) {
   return (
     <div className="flex flex-col gap-5">
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs sm:grid-cols-3">
-        <Metric label="Status" value={statusLabel(view)} />
-        <Metric label="Agents used" value={String(view.used)} />
-        <Metric label="Working" value={String(view.working)} />
-        <Metric label="Done" value={String(view.done)} />
-        <Metric label="Failed" value={String(view.failed)} />
-        <Metric label="Tool calls" value={view.toolCalls === null ? "Not known" : String(view.toolCalls)} />
-        <Metric label="Longest agent" value={time(view.longestMs)} />
+        <Metric label={t("workflow.status")} value={statusLabel(view)} />
+        <Metric label={t("workflow.agentsUsed")} value={String(view.used)} />
+        <Metric label={t("workflow.working")} value={String(view.working)} />
+        <Metric label={t("workflow.doneLabel")} value={String(view.done)} />
+        <Metric label={t("workflow.failed")} value={String(view.failed)} />
+        <Metric label={t("workflow.toolCalls")} value={view.toolCalls === null ? t("workflow.notKnown") : String(view.toolCalls)} />
+        <Metric label={t("workflow.longestAgent")} value={time(view.longestMs)} />
         {/* Agents run alongside each other, so this is more than the run took on the clock. */}
-        <Metric label="Agent time" value={time(view.agentMs)} />
-        <Metric label="Started by" value={view.trigger ? humanize(view.trigger) : "Not known"} />
-        {view.tokenBudget !== null ? <Metric label="Token budget" value={formatTokens(view.tokenBudget)} /> : null}
+        <Metric label={t("workflow.agentTime")} value={time(view.agentMs)} />
+        <Metric label={t("workflow.startedBy")} value={view.trigger ? humanize(view.trigger) : t("workflow.notKnown")} />
+        {view.tokenBudget !== null ? <Metric label={t("workflow.tokenBudget")} value={formatTokens(view.tokenBudget)} /> : null}
       </dl>
 
       {view.failure ? (
         <section>
-          <h3 className="text-xs font-medium text-subtle">Last failure</h3>
+          <h3 className="text-xs font-medium text-subtle">{t("workflow.lastFailure")}</h3>
           <p className="mt-1 text-sm text-danger-text [overflow-wrap:anywhere]">{view.failure}</p>
         </section>
       ) : null}
 
       <section>
-        <h3 className="text-xs font-medium text-subtle">Agents</h3>
+        <h3 className="text-xs font-medium text-subtle">{t("workflow.agents")}</h3>
         {view.agents.length > 0 ? (
           <ul className="mt-1.5 flex flex-col">
             {view.agents.map((agent) => (
@@ -201,14 +204,14 @@ function Detail(props: { view: WorkflowView; tone: Tone; sessionId?: string }) {
             ))}
           </ul>
         ) : (
-          <p className="mt-1 text-sm text-muted">No agents reported yet.</p>
+          <p className="mt-1 text-sm text-muted">{t("workflow.noAgents")}</p>
         )}
       </section>
 
       {view.summary ? (
         <section>
           <h3 className="text-xs font-medium text-subtle">
-            Report{view.summaryStatus ? ` · ${humanize(view.summaryStatus)}` : ""}
+            {view.summaryStatus ? t("workflow.reportWithStatus", { status: humanize(view.summaryStatus) }) : t("workflow.report")}
           </h3>
           <div className="mt-1.5">
             <Markdown text={view.summary} className="text-sm" />
@@ -217,12 +220,12 @@ function Detail(props: { view: WorkflowView; tone: Tone; sessionId?: string }) {
       ) : null}
 
       <section>
-        <h3 className="text-xs font-medium text-subtle">Run</h3>
+        <h3 className="text-xs font-medium text-subtle">{t("workflow.run")}</h3>
         <dl className="mt-1.5 flex flex-col gap-1 text-xs">
-          <Identifier label="Run" value={view.runId} />
-          <Identifier label="Script" value={view.scriptId} />
-          <Identifier label="Admitted" value={view.admitted ? "Yes" : "No"} />
-          {view.deferred ? <Identifier label="Deferred" value="Ran in the background" /> : null}
+          <Identifier label={t("workflow.run")} value={view.runId} />
+          <Identifier label={t("workflow.script")} value={view.scriptId} />
+          <Identifier label={t("workflow.admitted")} value={view.admitted ? t("workflow.yes") : t("workflow.no")} />
+          {view.deferred ? <Identifier label={t("workflow.deferred")} value={t("workflow.ranInBackground")} /> : null}
         </dl>
       </section>
     </div>
@@ -247,22 +250,22 @@ function AgentRow(props: { agent: WorkflowAgent; controls: { sessionId: string; 
       <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-muted" title={agent.id}>
         {agent.id}
       </span>
-      {agent.attempt > 1 ? <span className="shrink-0 text-2xs text-subtle">try {agent.attempt}</span> : null}
+      {agent.attempt > 1 ? <span className="shrink-0 text-2xs text-subtle">{t("workflow.try", { attempt: agent.attempt })}</span> : null}
       {agent.toolCalls !== null ? (
         <span className="shrink-0 text-2xs text-subtle tabular-nums">
-          {agent.toolCalls} {agent.toolCalls === 1 ? "call" : "calls"}
+          {agent.toolCalls === 1 ? t("workflow.call.one", { count: agent.toolCalls }) : t("workflow.call.other", { count: agent.toolCalls })}
         </span>
       ) : null}
       <span className="w-12 shrink-0 text-right text-2xs text-subtle tabular-nums">
         {agent.durationMs === null ? "" : formatDuration(agent.durationMs) || "0s"}
       </span>
       {controls && !agent.terminal ? (
-        <IconButton size="xs" label={`Skip ${agent.id}`} title="Skip this agent" disabled={busy} onClick={() => act("skip")}>
+        <IconButton size="xs" label={t("workflow.skipAgent", { id: agent.id })} title={t("workflow.skipTip")} disabled={busy} onClick={() => act("skip")}>
           <SkipForwardIcon size={12} />
         </IconButton>
       ) : null}
       {controls && failed ? (
-        <IconButton size="xs" label={`Retry ${agent.id}`} title="Run this agent again" disabled={busy} onClick={() => act("retry")}>
+        <IconButton size="xs" label={t("workflow.retryAgent", { id: agent.id })} title={t("workflow.retryTip")} disabled={busy} onClick={() => act("retry")}>
           <ArrowCounterClockwiseIcon size={12} />
         </IconButton>
       ) : null}

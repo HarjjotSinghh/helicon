@@ -2,12 +2,13 @@ import { ArrowLeftIcon, DownloadSimpleIcon } from "../ui/icons.js";
 import { useEffect, useMemo, useState } from "react";
 import { useApp, useController } from "../../app/context.js";
 import { useOverlayDragProps } from "../../app/frame.js";
-import { basename, formatDuration, formatTokens, modelDisplayName, plural, relativeTime } from "../../model/format.js";
+import { basename, formatDuration, formatTokens, modelDisplayName, relativeTime } from "../../model/format.js";
 import { costOf, formatCost, listedPrice, type TokenPrice } from "../../model/pricing.js";
 import { fillUsageDays, rangeLabel, USAGE_RANGES } from "../../model/usage-range.js";
 import type { ModelOption, UsageBucket, UsageReport, UsageThread } from "../../types.js";
 import { Button, Spinner, cn } from "../ui/primitives.js";
 import { TopBar } from "../chrome.js";
+import { t } from "../../i18n/index.js";
 import { AccountMeters, PlanMeter } from "./PlanMeter.js";
 import { Tip } from "../ui/overlays.js";
 
@@ -55,8 +56,17 @@ export function UsagePage() {
       const result = await controller.importOmpUsage();
       setImportNote(
         result.calls === 0
-          ? "No new OMP usage found."
-          : `Imported ${result.calls} call${result.calls === 1 ? "" : "s"} from ${result.sessions} OMP session${result.sessions === 1 ? "" : "s"}.`,
+          ? t("usage.import.none")
+          : t(
+              result.calls === 1
+                ? result.sessions === 1
+                  ? "usage.import.result.one.one"
+                  : "usage.import.result.one.other"
+                : result.sessions === 1
+                  ? "usage.import.result.other.one"
+                  : "usage.import.result.other.other",
+              { calls: result.calls, sessions: result.sessions },
+            ),
       );
       setReport(await controller.usageReport(days));
       setError(null);
@@ -90,17 +100,17 @@ export function UsagePage() {
       <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
       <header {...drag} className="mx-auto flex w-full max-w-[980px] shrink-0 flex-wrap items-center gap-3 px-4 pt-6 pb-4 @min-[520px]:px-6 sm:pt-8">
         <Button size="sm" variant="ghost" onClick={() => controller.goBack()}>
-          <ArrowLeftIcon size={14} /> Back
+          <ArrowLeftIcon size={14} /> {t("usage.back")}
         </Button>
         <div className="min-w-0 flex-1">
-          <h1 className="text-lg font-semibold text-fg">Usage</h1>
-          <p className="text-pretty text-xs text-muted">What these threads would have cost billed per token, not what your plan charged.</p>
+          <h1 className="text-lg font-semibold text-fg">{t("usage.title")}</h1>
+          <p className="text-pretty text-xs text-muted">{t("usage.subtitle")}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2 @min-[520px]:ml-auto">
           {importNote ? <span className="max-w-[220px] truncate text-2xs text-subtle">{importNote}</span> : null}
-          <Tip label="Import OMP sessions that used the muse-code provider" side="bottom">
+          <Tip label={t("usage.import.tip")} side="bottom">
             <Button size="sm" variant="ghost" loading={importing} onClick={() => void runOmpImport()}>
-              <DownloadSimpleIcon size={14} /> Import OMP
+              <DownloadSimpleIcon size={14} /> {t("usage.import.button")}
             </Button>
           </Tip>
         </div>
@@ -130,7 +140,7 @@ export function UsagePage() {
           <p className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger-text">{error}</p>
         ) : !view ? (
           <div className="flex h-40 items-center justify-center gap-2 text-sm text-muted">
-            <Spinner size={13} /> Reading usage
+            <Spinner size={13} /> {t("usage.loading")}
           </div>
         ) : view.calls === 0 ? (
           <EmptyUsage days={days} />
@@ -140,10 +150,7 @@ export function UsagePage() {
             <DailyChart view={view} />
             <Models view={view} />
             <Threads view={view} />
-            <p className="text-xs text-subtle">
-              Prices are Meta's published rates per million tokens, or a model's own catalog price when it carries one. Contributor
-              tiers are billed separately and marked as such.
-            </p>
+            <p className="text-xs text-subtle">{t("usage.pricingNote")}</p>
           </div>
         )}
       </div>
@@ -304,24 +311,28 @@ function Totals(props: { view: UsageView }) {
   return (
     <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <Card
-        label="Cost at API rates"
+        label={t("usage.totals.costLabel")}
         value={formatCost(view.cost, view.currency)}
         detail={
           view.unpriced > 0
-            ? `${plural(view.unpriced, "call", "calls")} ${view.unpriced === 1 ? "has" : "have"} no published price`
-            : plural(view.calls, "model call", "model calls")
+            ? view.unpriced === 1
+              ? t("usage.totals.unpriced.one", { count: view.unpriced })
+              : t("usage.totals.unpriced.other", { count: view.unpriced })
+            : view.calls === 1
+              ? t("usage.totals.calls.one", { count: view.calls })
+              : t("usage.totals.calls.other", { count: view.calls })
         }
       />
-      <Card label="Input tokens" value={formatTokens(view.promptTokens)} detail={`${formatTokens(view.cachedTokens)} served from cache`} />
+      <Card label={t("usage.totals.inputLabel")} value={formatTokens(view.promptTokens)} detail={t("usage.totals.cachedDetail", { tokens: formatTokens(view.cachedTokens) })} />
       <Card
-        label="Output tokens"
+        label={t("usage.totals.outputLabel")}
         value={formatTokens(view.outputTokens)}
-        detail={view.reasoningTokens > 0 ? `${formatTokens(view.reasoningTokens)} reasoning` : undefined}
+        detail={view.reasoningTokens > 0 ? t("usage.totals.reasoningDetail", { tokens: formatTokens(view.reasoningTokens) }) : undefined}
       />
       <Card
-        label="Caching saved"
+        label={t("usage.totals.cacheSavedLabel")}
         value={formatCost(view.cacheSaved, view.currency)}
-        detail={view.modelMs > 0 ? `${formatDuration(view.modelMs)} of model time` : undefined}
+        detail={view.modelMs > 0 ? t("usage.totals.modelTimeDetail", { duration: formatDuration(view.modelMs) }) : undefined}
       />
     </section>
   );
@@ -334,8 +345,8 @@ function DailyChart(props: { view: UsageView }) {
   return (
     <section className="min-w-0 overflow-hidden rounded-xl bg-raised px-4 py-4 shadow-[0_0_0_1px_var(--border)]">
       <div className="mb-3 flex items-baseline justify-between">
-        <h2 className="text-sm font-semibold text-fg">Cost by day</h2>
-        <span className="text-2xs text-subtle tabular-nums">peak {formatCost(max, view.currency)}</span>
+        <h2 className="text-sm font-semibold text-fg">{t("usage.daily.title")}</h2>
+        <span className="text-2xs text-subtle tabular-nums">{t("usage.daily.peak", { cost: formatCost(max, view.currency) })}</span>
       </div>
       <div className="flex h-40 min-w-0 items-end gap-px overflow-hidden">
         {view.days.map((day) => (
@@ -373,7 +384,7 @@ function Models(props: { view: UsageView }) {
   const max = Math.max(...view.models.map((m) => m.cost), 0.000001);
   return (
     <section className="rounded-xl bg-raised px-4 py-4 shadow-[0_0_0_1px_var(--border)]">
-      <h2 className="mb-3 text-sm font-semibold text-fg">By model</h2>
+      <h2 className="mb-3 text-sm font-semibold text-fg">{t("usage.models.title")}</h2>
       <div className="flex flex-col gap-3">
         {view.models.map((model, index) => (
           <div key={model.modelId} className="flex flex-col gap-1.5">
@@ -394,11 +405,15 @@ function Models(props: { view: UsageView }) {
               />
             </div>
             <p className="text-2xs text-subtle tabular-nums">
-              {plural(model.calls, "call", "calls")} · {formatTokens(model.promptTokens)} in ({formatTokens(model.cachedTokens)} cached) ·{" "}
-              {formatTokens(model.outputTokens)} out
+              {model.calls === 1 ? t("usage.models.calls.one", { count: model.calls }) : t("usage.models.calls.other", { count: model.calls })} ·{" "}
+              {t("usage.models.tokens", {
+                input: formatTokens(model.promptTokens),
+                cached: formatTokens(model.cachedTokens),
+                output: formatTokens(model.outputTokens),
+              })}
               {model.price
-                ? ` · ${formatCost(model.price.input, view.currency)}/M in, ${formatCost(model.price.output, view.currency)}/M out`
-                : " · no published price"}
+                ? t("usage.models.price", { input: formatCost(model.price.input, view.currency), output: formatCost(model.price.output, view.currency) })
+                : t("usage.models.noPrice")}
             </p>
           </div>
         ))}
@@ -415,7 +430,7 @@ function Threads(props: { view: UsageView }) {
   }
   return (
     <section className="rounded-xl bg-raised px-4 py-4 shadow-[0_0_0_1px_var(--border)]">
-      <h2 className="mb-3 text-sm font-semibold text-fg">Costliest threads</h2>
+      <h2 className="mb-3 text-sm font-semibold text-fg">{t("usage.threads.title")}</h2>
       <ul className="flex flex-col">
         {view.threads.map((thread) => (
           <li key={thread.sessionId}>
@@ -425,10 +440,11 @@ function Threads(props: { view: UsageView }) {
               className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors duration-100 hover:bg-hover"
             >
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm text-fg">{thread.title ?? "New thread"}</p>
+                <p className="truncate text-sm text-fg">{thread.title ?? t("usage.threads.newThread")}</p>
                 <p className="truncate text-2xs text-subtle tabular-nums">
-                  {thread.cwd ? `${basename(thread.cwd)} · ` : ""}
-                  {plural(thread.calls, "call", "calls")} · {formatTokens(thread.promptTokens + thread.outputTokens)} tokens · {relativeTime(thread.lastAt)}
+                  {thread.cwd ? t("usage.threads.cwdPrefix", { name: basename(thread.cwd) }) : ""}
+                  {thread.calls === 1 ? t("usage.threads.calls.one", { count: thread.calls }) : t("usage.threads.calls.other", { count: thread.calls })} ·{" "}
+                  {t("usage.threads.tokens", { tokens: formatTokens(thread.promptTokens + thread.outputTokens) })} · {relativeTime(thread.lastAt)}
                 </p>
               </div>
               <span className="shrink-0 text-sm text-fg tabular-nums">{formatCost(thread.cost, view.currency)}</span>
@@ -443,10 +459,8 @@ function Threads(props: { view: UsageView }) {
 function EmptyUsage(props: { days: number }) {
   return (
     <div className="flex flex-col items-center gap-2 rounded-xl bg-raised px-6 py-16 text-center shadow-[0_0_0_1px_var(--border)]">
-      <p className="text-sm font-medium text-fg">No model calls in the last {rangeLabel(props.days)}</p>
-      <p className="max-w-[42ch] text-xs text-muted">
-        This fills in as threads run. Opening an older thread also backfills what it spent, so its calls show up here too.
-      </p>
+      <p className="text-sm font-medium text-fg">{t("usage.empty.title", { range: rangeLabel(props.days) })}</p>
+      <p className="max-w-[42ch] text-xs text-muted">{t("usage.empty.description")}</p>
     </div>
   );
 }

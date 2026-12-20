@@ -5,6 +5,7 @@ import { useImeGuard } from "../../app/ime.js";
 import type { LocalEcho } from "../../model/fold.js";
 import { describeApproval, describeCuaBrowser, describeCuaData, describeCuaStep, plainAppText, quoteAppText } from "../../model/format.js";
 import type { ApprovalChoice, ApprovalRequest, CuaCardFacts, TodoItem, UserInputAnswer, UserInputQuestion, UserInputRequest } from "../../types.js";
+import { t } from "../../i18n/index.js";
 import { Tip } from "../ui/overlays.js";
 import { Button, IconButton, Shortcut, Spinner, cn } from "../ui/primitives.js";
 import { RollingDigits } from "../ui/sourced.js";
@@ -97,18 +98,18 @@ export function ApprovalPanel(props: { request: ApprovalRequest; primary: boolea
 
   const stageCount = request.subject?.stages?.length ?? 0;
   return (
-    <section ref={sectionRef} aria-label="Approval needed" className={PANEL}>
+    <section ref={sectionRef} aria-label={t("requests.approvalNeeded")} className={PANEL}>
       <div className="flex items-start gap-3 px-4 pt-3.5">
         <span className="mt-px flex size-7 shrink-0 items-center justify-center rounded-lg bg-warn-soft text-warn-text">
           <ShieldWarningIcon size={15} />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold text-fg">Muse wants to {lowerFirst(description.title)}</h2>
+          <h2 className="text-sm font-semibold text-fg">{t("requests.museWantsTo", { title: lowerFirst(description.title) })}</h2>
           <p className="mt-0.5 text-xs text-muted">
-            {request.protectedWrite ? "This touches a protected path. " : ""}
-            {request.judgeEscalated ? `A safety check flagged it for you to review${request.reviewerReason ? `: ${plainAppText(request.reviewerReason).replace(/[.!?]+$/, "")}` : ""}. ` : ""}
-            {stageCount > 1 ? `Part of a ${stageCount}-step command. ` : ""}
-            Nothing runs until you decide.
+            {request.protectedWrite ? `${t("requests.protectedPath")} ` : ""}
+            {request.judgeEscalated ? `${request.reviewerReason ? t("requests.safetyFlaggedReason", { reason: plainAppText(request.reviewerReason).replace(/[.!?]+$/, "") }) : t("requests.safetyFlagged")}. ` : ""}
+            {stageCount > 1 ? `${t("requests.partOfSteps", { count: stageCount })} ` : ""}
+            {t("requests.nothingRuns")}
           </p>
         </div>
       </div>
@@ -128,7 +129,7 @@ export function ApprovalPanel(props: { request: ApprovalRequest; primary: boolea
           }}
         >
           <label className="text-xs font-medium text-muted" htmlFor={`fb-${request.approvalId}`}>
-            Tell Muse what to do instead (optional)
+            {t("requests.feedbackLabel")}
           </label>
           <textarea
             id={`fb-${request.approvalId}`}
@@ -147,7 +148,7 @@ export function ApprovalPanel(props: { request: ApprovalRequest; primary: boolea
                 setFeedbackChoice(null);
               }}
             >
-              Back
+              {t("requests.back")}
             </Button>
             <Button size="sm" variant="primary" type="submit" loading={busy}>
               {feedbackChoice.label}
@@ -172,32 +173,32 @@ export function ApprovalPanel(props: { request: ApprovalRequest; primary: boolea
               </Button>
             );
             return choice.rulePreview ? (
-              <Tip key={choice.choiceId} label={`Adds the rule ${choice.rulePreview}`}>
+              <Tip key={choice.choiceId} label={t("requests.addsRule", { rule: choice.rulePreview })}>
                 {button}
               </Tip>
             ) : (
               button
             );
           })}
-          {choices.length === 0 ? <p className="text-xs text-muted">No choices were offered. Decide in the Muse terminal.</p> : null}
+          {choices.length === 0 ? <p className="text-xs text-muted">{t("requests.noChoices")}</p> : null}
           {!armed && primaryChoice ? (
-            <Tip label="Allow this and everything else this thread asks, until you close Helicon">
+            <Tip label={t("requests.bypassTip")}>
               <button
                 type="button"
                 onClick={() => controller.setThreadBypass(request.sessionId, true)}
                 className="rounded-lg px-2 py-1 text-2xs text-subtle transition-colors duration-100 hover:bg-hover hover:text-fg"
               >
-                Stop asking in this thread
+                {t("requests.stopAsking")}
               </button>
             </Tip>
           ) : null}
           {props.primary && choices.length > 1 ? (
             <span className="ml-auto hidden items-center gap-1.5 text-2xs text-subtle sm:inline-flex">
               <Shortcut keys={["A"]} />
-              allow
+              {t("requests.allow")}
               <Shortcut keys={["R"]} />
-              reject
-              {choices.length > 2 ? <span className="text-subtle">· 1 to {Math.min(choices.length, 9)}</span> : null}
+              {t("requests.reject")}
+              {choices.length > 2 ? <span className="text-subtle">{t("requests.choiceRange", { max: Math.min(choices.length, 9) })}</span> : null}
             </span>
           ) : null}
         </div>
@@ -221,7 +222,7 @@ function CuaFacts(props: { facts: CuaCardFacts }) {
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
           {page ? (
             <>
-              <dt className="text-subtle">Page</dt>
+              <dt className="text-subtle">{t("requests.page")}</dt>
               <dd className="min-w-0 font-mono [overflow-wrap:anywhere] text-fg">
                 <bdi>{plainAppText(page.host)}</bdi>
                 {lookalike ? <span className="text-warn-text"> ({plainAppText(page.hostAscii)})</span> : null}
@@ -230,7 +231,7 @@ function CuaFacts(props: { facts: CuaCardFacts }) {
           ) : null}
           {windowTitle ? (
             <>
-              <dt className="text-subtle">Window</dt>
+              <dt className="text-subtle">{t("requests.window")}</dt>
               <dd className="min-w-0 truncate text-fg">
                 <bdi>{quoteAppText(windowTitle)}</bdi>
               </dd>
@@ -238,7 +239,7 @@ function CuaFacts(props: { facts: CuaCardFacts }) {
           ) : null}
         </dl>
       ) : null}
-      {lookalike ? <p className="text-pretty text-warn-text">This address has non-Latin letters. Check it's the site you expect.</p> : null}
+      {lookalike ? <p className="text-pretty text-warn-text">{t("requests.lookalikeWarning")}</p> : null}
       {notices.map((notice) => (
         <p key={notice} className="text-pretty text-warn-text">
           {notice}
@@ -403,13 +404,13 @@ export function QuestionPanel(props: { request: UserInputRequest; keyboard: bool
   const multiple = question.selection.mode === "multiple";
   const answered = isAnswered(question, picks, custom);
   return (
-    <section ref={sectionRef} aria-label="Muse has a question" className={PANEL}>
+    <section ref={sectionRef} aria-label={t("requests.questionAria")} className={PANEL}>
       <div className="flex items-start gap-3 px-4 pt-3.5">
         <span className="mt-px flex size-7 shrink-0 items-center justify-center rounded-lg bg-warn-soft text-warn-text">
           <ChatCircleDotsIcon size={15} />
         </span>
         <div key={question.id} className="enter-up min-w-0 flex-1">
-          <p className="text-2xs font-medium text-subtle">{question.header || "Muse has a question"}</p>
+          <p className="text-2xs font-medium text-subtle">{question.header || t("requests.questionAria")}</p>
           <h2 id={`q-${request.userInputId}-${question.id}`} className="mt-0.5 text-md leading-snug font-medium text-pretty text-fg">
             {question.question}
           </h2>
@@ -470,8 +471,8 @@ export function QuestionPanel(props: { request: UserInputRequest; keyboard: bool
             value={custom[question.id] ?? ""}
             maxLength={500}
             disabled={busy}
-            aria-label={question.options.length > 0 ? "Answer something else" : "Your answer"}
-            placeholder={question.options.length > 0 ? "Something else" : "Type your answer"}
+            aria-label={question.options.length > 0 ? t("requests.answerSomethingElse") : t("requests.yourAnswer")}
+            placeholder={question.options.length > 0 ? t("requests.somethingElse") : t("requests.typeYourAnswer")}
             onChange={(event) => {
               const value = event.currentTarget.value;
               setCustom((previous) => ({ ...previous, [question.id]: value }));
@@ -495,27 +496,27 @@ export function QuestionPanel(props: { request: UserInputRequest; keyboard: bool
           />
         </label>
         {multiple && question.selection.maxSelections ? (
-          <p className="px-2 pt-1 text-xs text-subtle">Choose up to {question.selection.maxSelections}</p>
+          <p className="px-2 pt-1 text-xs text-subtle">{t("requests.chooseUpTo", { max: question.selection.maxSelections })}</p>
         ) : null}
       </div>
       <div className="mt-2.5 flex items-center gap-2 border-t border-line px-3 py-2.5">
         {questions.length > 1 ? (
           <div className="flex items-center gap-0.5 text-subtle">
-            <IconButton size="xs" label="Previous question" disabled={index === 0} onClick={() => setIndex((i) => Math.max(0, i - 1))}>
+            <IconButton size="xs" label={t("requests.previousQuestion")} disabled={index === 0} onClick={() => setIndex((i) => Math.max(0, i - 1))}>
               <CaretUpIcon size={14} />
             </IconButton>
             <RollingDigits className="text-xs font-medium" value={`${index + 1} / ${questions.length}`} />
-            <IconButton size="xs" label="Next question" disabled={last} onClick={() => setIndex((i) => Math.min(questions.length - 1, i + 1))}>
+            <IconButton size="xs" label={t("requests.nextQuestion")} disabled={last} onClick={() => setIndex((i) => Math.min(questions.length - 1, i + 1))}>
               <CaretDownIcon size={14} />
             </IconButton>
           </div>
         ) : null}
         <span className="flex-1" />
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => void controller.skipQuestion(request)}>
-          Skip
+          {t("requests.skip")}
         </Button>
         <Button size="sm" variant="primary" loading={busy} disabled={!answered} onClick={() => advance(picks, custom)}>
-          {last ? "Send answer" : "Continue"}
+          {last ? t("requests.sendAnswer") : t("requests.continue")}
         </Button>
       </div>
     </section>
@@ -536,12 +537,23 @@ function TodoMark(props: { status: string }) {
   }
 }
 
-const TODO_STATE: Record<string, string> = { completed: "Done", inProgress: "In progress", cancelled: "Cancelled" };
+function todoState(status: string): string {
+  switch (status) {
+    case "completed":
+      return t("requests.todoDone");
+    case "inProgress":
+      return t("requests.todoInProgress");
+    case "cancelled":
+      return t("requests.todoCancelled");
+    default:
+      return t("requests.todoToDo");
+  }
+}
 
 /** Closes a dock card until the user brings it back from the thread's top bar. */
 export function CloseCard(props: { label: string; onClose: () => void }) {
   return (
-    <Tip label={`${props.label}. Bring it back from the top bar.`}>
+    <Tip label={t("requests.bringBack", { label: props.label })}>
       <IconButton size="sm" label={props.label} onClick={props.onClose} className="ml-1 shrink-0">
         <XIcon size={13} />
       </IconButton>
@@ -561,7 +573,7 @@ export function PlanPanel(props: { sessionId: string; items: TodoItem[] }) {
     return null;
   }
   return (
-    <section aria-label="Plan" className="enter-up overflow-hidden rounded-2xl bg-raised shadow-card">
+    <section aria-label={t("requests.plan")} className="enter-up overflow-hidden rounded-2xl bg-raised shadow-card">
       <div className="flex items-center pr-1.5 transition-colors hover:bg-hover">
         <button
           type="button"
@@ -570,15 +582,15 @@ export function PlanPanel(props: { sessionId: string; items: TodoItem[] }) {
           className="flex h-10 min-w-0 flex-1 items-center gap-2.5 pl-3.5 text-left"
         >
           <ListChecksIcon size={15} className="shrink-0 text-subtle" />
-          <span className="text-sm font-medium text-fg">Plan</span>
+          <span className="text-sm font-medium text-fg">{t("requests.plan")}</span>
           <span className="shrink-0 text-xs text-subtle tabular-nums">
-            <RollingDigits value={String(done)} /> of {props.items.length} done
+            <RollingDigits value={String(done)} /> {t("requests.planProgress", { total: props.items.length })}
           </span>
           {!open && active ? <span className="min-w-0 truncate text-xs text-muted">{active.activeForm ?? active.text}</span> : null}
           <span className="flex-1" />
           <CaretDownIcon size={14} className={cn("shrink-0 text-subtle transition-transform duration-200", !open && "-rotate-90")} />
         </button>
-        <CloseCard label="Hide the plan" onClose={() => controller.setCardHidden(cardKey, true)} />
+        <CloseCard label={t("requests.hidePlan")} onClose={() => controller.setCardHidden(cardKey, true)} />
       </div>
       {open ? (
         <ol className="flex max-h-52 flex-col gap-1.5 overflow-y-auto px-3.5 pb-3">
@@ -595,7 +607,7 @@ export function PlanPanel(props: { sessionId: string; items: TodoItem[] }) {
                   item.status !== "completed" && item.status !== "inProgress" && "text-muted",
                 )}
               >
-                <span className="sr-only">{TODO_STATE[item.status] ?? "To do"}: </span>
+                <span className="sr-only">{todoState(item.status)}: </span>
                 {item.status === "inProgress" ? (item.activeForm ?? item.text) : item.text}
               </span>
             </li>
@@ -613,10 +625,10 @@ export function QueuedList(props: { sessionId: string; items: LocalEcho[] }) {
       {props.items.map((echo) => (
         <div key={echo.localId} className="enter-up flex items-center gap-2.5 rounded-xl bg-sunken py-1.5 pr-1.5 pl-3 shadow-[0_0_0_1px_var(--border)]">
           <ClockIcon size={14} className="shrink-0 text-subtle" />
-          <span className="shrink-0 text-xs font-medium text-subtle">Queued</span>
+          <span className="shrink-0 text-xs font-medium text-subtle">{t("requests.queued")}</span>
           <span className="min-w-0 flex-1 truncate text-sm text-muted">{echo.text}</span>
-          <Tip label="Remove from the queue">
-            <IconButton size="xs" label="Remove from the queue" onClick={() => void controller.unqueue(props.sessionId, echo)}>
+          <Tip label={t("requests.removeFromQueue")}>
+            <IconButton size="xs" label={t("requests.removeFromQueue")} onClick={() => void controller.unqueue(props.sessionId, echo)}>
               <XIcon size={13} />
             </IconButton>
           </Tip>
@@ -633,10 +645,10 @@ export function ReviewingNotice(props: { count: number }) {
       <Spinner size={15} className="mt-0.5 shrink-0 text-muted" />
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-fg">
-          {props.count === 1 ? "Auto-review is checking an action" : `Auto-review is checking ${props.count} actions`}
+          {props.count === 1 ? t("requests.autoReviewOne") : t("requests.autoReviewMany", { count: props.count })}
         </p>
         <p className="mt-0.5 text-xs text-muted">
-          Muse asks you only if the reviewer passes the decision back.
+          {t("requests.autoReviewNote")}
         </p>
       </div>
     </div>
@@ -654,25 +666,24 @@ export function ReviewingNotice(props: { count: number }) {
 export function StalledNotice(props: { onRetry: () => void; onKeepLive?: () => void; busy: boolean }) {
   const reload = (
     <Button size="sm" onClick={props.onRetry} loading={props.busy}>
-      Reload
+      {t("requests.reload")}
     </Button>
   );
   return (
     <div className="flex items-start gap-3 rounded-2xl bg-sunken px-4 py-3 shadow-[0_0_0_1px_var(--border)]">
       <PlugsIcon size={15} className="mt-0.5 shrink-0 text-warn" />
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-fg">This thread stopped receiving updates</p>
+        <p className="text-sm font-medium text-fg">{t("requests.stalledTitle")}</p>
         <p className="mt-0.5 text-xs text-muted">
-          Muse is most likely still working, and may well have finished. Reloading the history twice did not move
-          this turn on, so nothing more arrives here until it does. Restarting Helicon reconnects it.
+          {t("requests.stalledBody")}
         </p>
       </div>
       {props.onKeepLive ? (
         // Stacked, so the second button costs the text no width on a narrow window.
         <div className="flex shrink-0 flex-col items-stretch gap-1.5">
-          <Tip side="top" label="Turns on a setting: when Muse stops sending a thread's updates, Helicon asks for them every few seconds. Switch it off in Settings.">
+          <Tip side="top" label={t("requests.keepLiveTip")}>
             <Button size="sm" variant="primary" onClick={props.onKeepLive} disabled={props.busy}>
-              Keep it live
+              {t("requests.keepLive")}
             </Button>
           </Tip>
           {reload}
@@ -689,13 +700,13 @@ export function ReadOnlyNotice(props: { reason: string | null; onRetry: () => vo
     <div className="flex items-start gap-3 rounded-2xl bg-sunken px-4 py-3 shadow-[0_0_0_1px_var(--border)]">
       <LockIcon size={15} className="mt-0.5 shrink-0 text-subtle" />
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-fg">Open in another Muse session</p>
+        <p className="text-sm font-medium text-fg">{t("requests.readOnlyTitle")}</p>
         <p className="mt-0.5 text-xs text-muted">
-          Another host, usually the Muse terminal, holds this thread. Close it there, then take over here.
+          {t("requests.readOnlyBody")}
         </p>
       </div>
       <Button size="sm" onClick={props.onRetry} loading={props.busy}>
-        Take over
+        {t("requests.takeOver")}
       </Button>
     </div>
   );

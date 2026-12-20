@@ -1,4 +1,5 @@
 import { ArrowLineDownIcon, EyeIcon, ArrowsInIcon, CaretRightIcon, ChatCircleDotsIcon, FileMagnifyingGlassIcon, FilePlusIcon, FileTextIcon, GlobeIcon, ListChecksIcon, MagnifyingGlassIcon, PaperPlaneRightIcon, PencilSimpleLineIcon, RobotIcon, StopCircleIcon, TargetIcon, TerminalWindowIcon, TreeStructureIcon, WarningCircleIcon, WrenchIcon } from "../ui/icons.js";
+import { t } from "../../i18n/index.js";
 import { Popover } from "radix-ui";
 import { memo, useMemo, useRef, useState, type ReactNode } from "react";
 import { useApp, useController } from "../../app/context.js";
@@ -16,7 +17,6 @@ import {
   lastLine,
   mergeDiffLines,
   parseArgs,
-  plural,
   withoutDiffEcho,
   type DiffLine,
   type DiffView,
@@ -180,7 +180,7 @@ export function OutputBlock(props: { text: string; truncated?: boolean; label?: 
       let eof = false;
       while (!eof && offset < OUTPUT_PAGE_LIMIT + (full?.next ?? 0)) {
         const page = await controller.readOutput(stored.sessionId, stored.itemId, stored.ref.id, offset);
-        text += page.encoding === "base64" ? "[binary output]" : page.content;
+        text += page.encoding === "base64" ? t("items.output.binary") : page.content;
         offset = page.offsetBytes + page.byteLen;
         eof = page.eof || page.byteLen === 0;
       }
@@ -204,16 +204,18 @@ export function OutputBlock(props: { text: string; truncated?: boolean; label?: 
             {error ? (
               <span className="text-danger-text">{error}</span>
             ) : full ? (
-              `Showing the first ${formatFileSize(full.next)}${total ? ` of ${formatFileSize(total)}` : ""}.`
+              total
+                ? t("items.output.showingFirstOf", { shown: formatFileSize(full.next), total: formatFileSize(total) })
+                : t("items.output.showingFirst", { shown: formatFileSize(full.next) })
             ) : stored ? (
-              `Output was trimmed here${total ? `; the full log is ${formatFileSize(total)}` : ""}.`
+              total ? t("items.output.trimmedFull", { size: formatFileSize(total) }) : t("items.output.trimmed")
             ) : (
-              "Output was trimmed here; the full log is in the Muse session."
+              t("items.output.trimmedSession")
             )}
           </p>
           {stored ? (
             <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" loading={loading} onClick={() => void load()}>
-              {full ? "Show more" : "Show full output"}
+              {full ? t("items.output.showMore") : t("items.output.showFull")}
             </Button>
           ) : null}
         </div>
@@ -241,8 +243,8 @@ function OpenFileAction(props: { sessionId: string; path: string }) {
     return null;
   }
   return (
-    <Tip label="Open in files">
-      <IconButton size="sm" label={`Open ${target.path}`} onClick={() => controller.openFile(props.sessionId, target.path, target.line)}>
+    <Tip label={t("items.openInFiles")}>
+      <IconButton size="sm" label={t("items.openFileLabel", { path: target.path })} onClick={() => controller.openFile(props.sessionId, target.path, target.line)}>
         <FileMagnifyingGlassIcon size={13} />
       </IconButton>
     </Tip>
@@ -265,7 +267,7 @@ function TaskActions(props: { item: MspItem; sessionId: string }) {
       loading={busy}
       onClick={() => void controller.taskAction(sessionId, "stop", item.itemId)}
     >
-      <StopCircleIcon size={12} /> Stop
+      <StopCircleIcon size={12} /> {t("items.stop")}
     </Button>
   ) : (
     <Button
@@ -273,10 +275,10 @@ function TaskActions(props: { item: MspItem; sessionId: string }) {
       variant="ghost"
       className="h-6 px-2 text-xs"
       loading={busy}
-      title="Let this keep running while Muse moves on"
+      title={t("items.backgroundTip")}
       onClick={() => void controller.taskAction(sessionId, "background", item.itemId)}
     >
-      <ArrowLineDownIcon size={12} /> Background
+      <ArrowLineDownIcon size={12} /> {t("items.background")}
     </Button>
   );
 }
@@ -401,7 +403,7 @@ export function DiffChips(props: { entries: MspItem[]; className?: string; sessi
     return null;
   }
   return (
-    <div className={cn("flex max-w-full flex-wrap gap-1.5", props.className)} aria-label="Files changed">
+    <div className={cn("flex max-w-full flex-wrap gap-1.5", props.className)} aria-label={t("items.filesChanged")}>
       {files.map((file) => (
         <DiffChip key={file.path} file={file} sessionId={props.sessionId} />
       ))}
@@ -462,7 +464,7 @@ function DiffChip(props: { file: FileChanges; sessionId?: string }) {
                   controller.openFile(props.sessionId!, target.path);
                 }}
               >
-                <FileMagnifyingGlassIcon size={12} /> Open file
+                <FileMagnifyingGlassIcon size={12} /> {t("items.openFile")}
               </Button>
             </div>
           ) : null}
@@ -484,8 +486,8 @@ function QuestionSummary(props: { item: MspItem; answers: UserInputAnswer[] | nu
         const chosen = answer?.selectedLabel ?? answer?.selectedLabels?.join(", ") ?? answer?.freeText ?? null;
         return (
           <div key={id}>
-            <p className="text-muted">{typeof q["question"] === "string" ? q["question"] : "Question"}</p>
-            <p className="mt-0.5 font-medium text-fg">{chosen ?? (props.answers ? "Skipped" : "Waiting for your answer")}</p>
+            <p className="text-muted">{typeof q["question"] === "string" ? q["question"] : t("items.questionFallback")}</p>
+            <p className="mt-0.5 font-medium text-fg">{chosen ?? (props.answers ? t("items.skipped") : t("items.waitingAnswer"))}</p>
           </div>
         );
       })}
@@ -507,16 +509,16 @@ export const ToolRow = memo(function ToolRow(props: { item: MspItem; gate?: Gate
   if (props.gate) {
     trailing = (
       <span className="shrink-0 text-xs font-medium text-warn-text">
-        {props.gate === "approval" ? "Waiting for approval" : "Waiting for your answer"}
+        {props.gate === "approval" ? t("items.waitingApproval") : t("items.waitingAnswer")}
       </span>
     );
   } else if (running) {
     trailing = item.background ? (
       <span className="flex shrink-0 items-center gap-1.5 text-xs text-subtle">
-        <Spinner size={12} className="text-accent-text" label="Running in the background" /> In the background
+        <Spinner size={12} className="text-accent-text" label={t("items.runningBackground")} /> {t("items.inBackground")}
       </span>
     ) : (
-      <Spinner size={12} className="text-accent-text" label="Running" />
+      <Spinner size={12} className="text-accent-text" label={t("items.running")} />
     );
   } else if (failed) {
     trailing = <span className="shrink-0 text-xs text-danger-text">{humanize(item.status)}</span>;
@@ -553,7 +555,7 @@ export const ToolRow = memo(function ToolRow(props: { item: MspItem; gate?: Gate
             key="out"
             text={text}
             truncated={item.truncated}
-            label={d.kind === "shell" ? "Output" : undefined}
+            label={d.kind === "shell" ? t("items.outputLabel") : undefined}
             stored={storedOutput(item, props.sessionId)}
           />,
         );
@@ -606,7 +608,7 @@ export const ReasoningRow = memo(function ReasoningRow(props: { item: MspItem })
   return (
     <Row
       icon={running ? <Spinner size={11} /> : <span className="size-1.5 rounded-full bg-[var(--border-strong)]" />}
-      label={running ? <Shimmer>Thinking</Shimmer> : <span className="text-muted">Thought</span>}
+      label={running ? <Shimmer>{t("items.thinking")}</Shimmer> : <span className="text-muted">{t("items.thought")}</span>}
       detail={headline || undefined}
       body={text ? <Markdown text={text} className="text-sm text-muted" /> : undefined}
     />
@@ -624,18 +626,18 @@ export const ShellRow = memo(function ShellRow(props: { item: MspItem; sessionId
   return (
     <Row
       icon={<TerminalWindowIcon size={14} />}
-      label="You ran"
-      chip={item.commandText ?? "a command"}
+      label={t("items.youRan")}
+      chip={item.commandText ?? t("items.commandFallback")}
       mono
       defaultOpen
       tone={failed ? "danger" : "default"}
       trailing={
         running ? (
-          <Spinner size={12} className="text-accent-text" label="Running" />
+          <Spinner size={12} className="text-accent-text" label={t("items.running")} />
         ) : code !== undefined && code !== 0 ? (
-          <span className="text-xs text-danger-text">Exit {code}</span>
+          <span className="text-xs text-danger-text">{t("items.exit", { code })}</span>
         ) : failed ? (
-          <span className="text-xs text-danger-text">Not run</span>
+          <span className="text-xs text-danger-text">{t("items.notRun")}</span>
         ) : item.durationMs ? (
           <span className="text-2xs text-subtle tabular-nums">{formatDuration(item.durationMs)}</span>
         ) : null
@@ -646,10 +648,7 @@ export const ShellRow = memo(function ShellRow(props: { item: MspItem; sessionId
             <OutputBlock text={item.visibleOutput} truncated={item.truncated} stored={storedOutput(item, props.sessionId)} />
             {noSandbox ? (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                <p className="text-xs text-pretty text-muted">
-                  Muse can't sandbox <code className="font-mono">!</code> commands when Helicon hosts it, so this one never started. The
-                  agent's own shell works.
-                </p>
+                <p className="text-xs text-pretty text-muted">{t("items.noSandboxBody", { bang: "!" })}</p>
                 {props.sessionId && item.commandText ? <AskToRun sessionId={props.sessionId} command={item.commandText} /> : null}
               </div>
             ) : null}
@@ -660,13 +659,22 @@ export const ShellRow = memo(function ShellRow(props: { item: MspItem; sessionId
   );
 });
 
-const BACKGROUND_DONE: Record<string, string> = {
-  completed: "Background command finished",
-  failed: "Background command failed",
-  cancelled: "Background command stopped",
-  timedOut: "Background command timed out",
-  rejected: "Background command declined",
-};
+function backgroundDoneLabel(terminalStatus: string): string {
+  switch (terminalStatus) {
+    case "completed":
+      return t("items.backgroundDone.completed");
+    case "failed":
+      return t("items.backgroundDone.failed");
+    case "cancelled":
+      return t("items.backgroundDone.cancelled");
+    case "timedOut":
+      return t("items.backgroundDone.timedOut");
+    case "rejected":
+      return t("items.backgroundDone.rejected");
+    default:
+      return t("items.backgroundDone.ended");
+  }
+}
 
 /** A command the agent sent to the background has ended (Muse 1.4.12+). It often lands after the turn's reply. */
 export function BackgroundDoneRow(props: { item: MspItem }) {
@@ -678,7 +686,7 @@ export function BackgroundDoneRow(props: { item: MspItem }) {
   return (
     <Row
       icon={<TerminalWindowIcon size={14} />}
-      label={BACKGROUND_DONE[done.terminalStatus] ?? "Background command ended"}
+      label={backgroundDoneLabel(done.terminalStatus)}
       chip={done.command || undefined}
       mono
       tone={failed ? "danger" : "default"}
@@ -696,7 +704,7 @@ export function PeerMessageRow(props: { item: MspItem }) {
   return (
     <Row
       icon={<ChatCircleDotsIcon size={14} />}
-      label="Message from another session"
+      label={t("items.peerMessage")}
       detail={message.senderLabel}
       body={message.body ? <Markdown text={message.body} className="text-sm" /> : undefined}
     />
@@ -711,7 +719,7 @@ export function SystemNoticeRow(props: { item: MspItem }) {
   return (
     <Row
       icon={severity === "error" || severity === "warning" ? <WarningCircleIcon size={14} /> : <WrenchIcon size={14} />}
-      label="Notice from Muse"
+      label={t("items.systemNotice")}
       detail={text.split("\n")[0]}
       tone={severity === "error" ? "danger" : severity === "warning" ? "warn" : "default"}
       body={text ? <Markdown text={text} className="text-sm" /> : undefined}
@@ -732,7 +740,7 @@ function AskToRun(props: { sessionId: string; command: string }) {
   };
   return (
     <Button size="sm" variant="secondary" loading={sending} onClick={ask}>
-      Ask Muse to run it
+      {t("items.askToRun")}
     </Button>
   );
 }
@@ -746,14 +754,14 @@ export const SubagentRow = memo(function SubagentRow(props: { item: MspItem; ses
   return (
     <Row
       icon={<RobotIcon size={14} />}
-      label={running ? "Subagent working on" : "Subagent"}
-      detail={item.objective ?? item.role ?? "a task"}
+      label={running ? t("items.subagentWorking") : t("items.subagent")}
+      detail={item.objective ?? item.role ?? t("items.taskFallback")}
       tone={TERMINAL_FAILURES.has(item.status) ? "danger" : "default"}
       trailing={
         running ? (
-          <Spinner size={12} className="text-accent-text" label="Running" />
+          <Spinner size={12} className="text-accent-text" label={t("items.running")} />
         ) : item.usage?.outputTokens ? (
-          <span className="text-2xs text-subtle tabular-nums">{formatTokens((item.usage.inputTokens ?? 0) + item.usage.outputTokens)} tokens</span>
+          <span className="text-2xs text-subtle tabular-nums">{t("items.tokens", { count: formatTokens((item.usage.inputTokens ?? 0) + item.usage.outputTokens) })}</span>
         ) : null
       }
       body={
@@ -806,43 +814,43 @@ function SubagentControls(props: { item: MspItem; sessionId: string; subagentId:
           value={note}
           onChange={(event) => setNote(event.target.value)}
           disabled={busy}
-          aria-label={running ? "Message this subagent" : "Give this subagent a follow-up task"}
-          placeholder={running ? "Tell this subagent something" : "Give it a follow-up task"}
+          aria-label={running ? t("items.messageSubagent") : t("items.followupLabel")}
+          placeholder={running ? t("items.placeholderRunning") : t("items.placeholderFollowup")}
           className="h-7 min-w-0 flex-1 rounded-md bg-sunken px-2 text-sm text-fg shadow-[0_0_0_1px_var(--border)] outline-none placeholder:text-subtle focus-visible:shadow-[0_0_0_1px_var(--accent)]"
         />
         <Button type="submit" size="sm" variant="secondary" disabled={!note.trim()} loading={busy}>
-          <PaperPlaneRightIcon size={12} /> Send
+          <PaperPlaneRightIcon size={12} /> {t("items.send")}
         </Button>
       </form>
       <div className="flex flex-wrap items-center gap-1">
         {running ? (
           <>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => act("interrupt")}>
-              Pause at next step
+              {t("items.pauseNextStep")}
             </Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => act("stop")}>
-              <StopCircleIcon size={13} /> Stop
+              <StopCircleIcon size={13} /> {t("items.stop")}
             </Button>
           </>
         ) : null}
         {control === "resultReady" ? (
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => act("readResult")}>
-            Take the result
+            {t("items.takeResult")}
           </Button>
         ) : null}
         {control === "recoveryPending" ? (
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => act("resume")}>
-            Resume
+            {t("items.resume")}
           </Button>
         ) : null}
         {!running && (control === "closed" || TERMINAL_FAILURES.has(item.status)) ? (
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => act("reopen")}>
-            Reopen
+            {t("items.reopen")}
           </Button>
         ) : null}
         {!running && control !== "closed" && control !== "closing" ? (
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => act("close")}>
-            Close
+            {t("items.close")}
           </Button>
         ) : null}
       </div>
@@ -855,15 +863,15 @@ export function CompactionRow(props: { item: MspItem }) {
   const running = item.status === "inProgress";
   const saved =
     item.tokensBefore !== undefined && item.tokensAfter !== undefined
-      ? `${formatTokens(item.tokensBefore)} to ${formatTokens(item.tokensAfter)} tokens`
+      ? t("items.compaction.saved", { before: formatTokens(item.tokensBefore), after: formatTokens(item.tokensAfter) })
       : null;
   const label = running
-    ? "Compacting context"
+    ? t("items.compaction.compacting")
     : item.outcome === "noop"
-      ? "Nothing to compact"
+      ? t("items.compaction.nothing")
       : item.outcome === "failed"
-        ? "Context compaction failed"
-        : "Context compacted";
+        ? t("items.compaction.failed")
+        : t("items.compaction.done");
   return (
     <div className="my-1 flex items-center gap-3 text-xs text-subtle" role="note">
       <span className="h-px flex-1 bg-line" />
@@ -883,14 +891,14 @@ export function EarlierHistoryRow(props: { item: MspItem }) {
   return (
     <Row
       icon={<ChatCircleDotsIcon size={14} />}
-      label="Earlier messages"
-      detail={messages.length > 0 ? plural(messages.length, "message", "messages") : "Muse pruned the start of this session"}
+      label={t("items.earlierMessages")}
+      detail={messages.length > 0 ? (messages.length === 1 ? t("items.messages.one", { count: messages.length }) : t("items.messages.other", { count: messages.length })) : t("items.prunedNote")}
       body={
         messages.length > 0 ? (
           <ol className="flex flex-col gap-1.5 text-xs">
             {messages.map((m, index) => (
               <li key={index} className="min-w-0">
-                <span className="text-subtle">{m.role === "user" ? "You" : "Muse"}: </span>
+                <span className="text-subtle">{m.role === "user" ? t("items.roleYou") : t("items.roleClaude")}: </span>
                 <span className="whitespace-pre-wrap [overflow-wrap:anywhere] text-fg">{m.text}</span>
               </li>
             ))}
@@ -922,12 +930,12 @@ export function SideChatRow(props: { item: MspItem }) {
   return (
     <Row
       icon={<ChatCircleDotsIcon size={14} />}
-      label="Side chat"
-      detail={title ?? "Opened beside this thread"}
+      label={t("items.sideChat")}
+      detail={title ?? t("items.sideChatOpened")}
       actions={
         sideId ? (
           <Button size="sm" variant="ghost" onClick={() => controller.openThread(sideId)}>
-            Open
+            {t("items.open")}
           </Button>
         ) : undefined
       }
@@ -941,11 +949,11 @@ export function SideOriginRow(props: { parentId: string }) {
   return (
     <Row
       icon={<ChatCircleDotsIcon size={14} />}
-      label="Side chat"
-      detail="Muse sees the thread it came from. Nothing here is added to it."
+      label={t("items.sideChat")}
+      detail={t("items.sideOriginDetail")}
       actions={
         <Button size="sm" variant="ghost" onClick={() => controller.openThread(props.parentId)}>
-          Open thread
+          {t("items.openThread")}
         </Button>
       }
     />
@@ -955,7 +963,7 @@ export function SideOriginRow(props: { parentId: string }) {
 export function SteerBubble(props: { item: MspItem }) {
   return (
     <div className="enter-up flex flex-col items-end gap-1">
-      <span className="text-2xs font-medium text-subtle">You added</span>
+      <span className="text-2xs font-medium text-subtle">{t("items.youAdded")}</span>
       <div className="max-w-[85%] rounded-2xl rounded-tr-md bg-active px-3.5 py-2 text-sm whitespace-pre-wrap text-fg">
         {props.item.displayText ?? props.item.text}
       </div>

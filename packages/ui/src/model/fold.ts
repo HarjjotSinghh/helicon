@@ -12,6 +12,7 @@ import type {
   UserInputRequest,
   ViewEvent,
 } from "../types.js";
+import { t } from "../i18n/index.js";
 
 /**
  * The per-thread fold of the MSP view stream. Pure and immutable: every apply returns a new
@@ -567,7 +568,7 @@ function applyOne(draft: Draft, event: ViewEvent): void {
         error: error
           ? {
               kind: str(error["kind"]) ?? "error",
-              message: str(error["message"]) ?? "The turn failed.",
+              message: str(error["message"]) ?? t("errors.turnFailed"),
               retryable: error["retryable"] === true,
             }
           : undefined,

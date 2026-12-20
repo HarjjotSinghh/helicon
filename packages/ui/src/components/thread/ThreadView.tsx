@@ -1,4 +1,5 @@
 import { copyText } from "../../app/host.js";
+import { t } from "../../i18n/index.js";
 import { ArchiveIcon, ArrowsInIcon, CodeIcon, CopyIcon, DotsThreeIcon, FolderIcon, FolderOpenIcon, GitBranchIcon, LockIcon, NotePencilIcon, PencilSimpleIcon, ShieldSlashIcon, SquareHalfBottomIcon, SquareIcon, StopCircleIcon, TreeStructureIcon } from "../ui/icons.js";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { announce, FOCUS_SCOPE } from "../../app/a11y.js";
@@ -38,7 +39,7 @@ export function ThreadView(props: { sessionId: string; bare?: boolean }) {
     // One labelled region per thread, so a screen reader always knows which conversation it is in, and focus
     // lost inside it (an answered approval, a Stop button gone) comes back to this thread's composer.
     <section
-      aria-label={`Thread: ${session.title}`}
+      aria-label={t("threadView.threadLabel", { title: session.title })}
       tabIndex={-1}
       {...{ [FOCUS_SCOPE]: "" }}
       className="flex h-full min-w-0 flex-1 flex-col overflow-hidden outline-none"
@@ -87,11 +88,11 @@ function ThreadAnnouncements(props: { sessionId: string }) {
 function SshFilesNote() {
   return (
     <aside
-      aria-label="Files"
+      aria-label={t("threadView.files")}
       className="relative flex h-full shrink-0 flex-col border-l border-line bg-bg"
       style={{ width: "min(320px, 70%)" }}
     >
-      <p className="px-4 py-6 text-sm text-muted">The file viewer is not available for SSH projects in this version.</p>
+      <p className="px-4 py-6 text-sm text-muted">{t("threadView.sshFilesUnavailable")}</p>
     </aside>
   );
 }
@@ -127,7 +128,7 @@ function ThreadHeader(props: { session: SessionSummary; thread: ThreadState | nu
             data-no-drag
             {...noDrag}
             className="min-w-0 flex-1 cursor-text truncate overflow-hidden text-sm font-semibold text-nowrap text-ellipsis text-fg"
-            title={`${session.title} (double-click to rename)`}
+            title={t("threadView.titleRenameHint", { title: session.title })}
             onDoubleClick={() => setRenaming(true)}
           >
             {session.title}
@@ -144,75 +145,75 @@ function ThreadHeader(props: { session: SessionSummary; thread: ThreadState | nu
         ) : null}
       </div>
       {session.sandboxDisabled === true ? (
-        <Tip label="This thread started while sandboxing was switched off, so its shells run unconfined">
+        <Tip label={t("threadView.sandboxTip")}>
           <span className="flex shrink-0 items-center gap-1.5 px-1 text-xs font-medium text-warn-text">
             <ShieldSlashIcon size={12} aria-hidden="true" />
-            <span className="sr-only">Sandbox off</span>
-            <span aria-hidden="true" className="@max-[420px]:hidden">Sandbox off</span>
+            <span className="sr-only">{t("threadView.sandboxOff")}</span>
+            <span aria-hidden="true" className="@max-[420px]:hidden">{t("threadView.sandboxOff")}</span>
           </span>
         </Tip>
       ) : null}
       {waiting ? (
         <span className="flex shrink-0 items-center gap-1.5 px-1 text-xs font-medium text-warn-text">
           <span className="attention-pulse size-1.5 rounded-full bg-warn" aria-hidden="true" />
-          <span className="@max-[420px]:hidden">Waiting for you</span>
+          <span className="@max-[420px]:hidden">{t("threadView.waitingForYou")}</span>
         </span>
       ) : props.running ? (
         <span className="flex shrink-0 items-center gap-1.5 px-1 text-xs text-muted">
           <Spinner size={11} className="text-accent-text" />
-          <span className="@max-[420px]:hidden">Working</span>
+          <span className="@max-[420px]:hidden">{t("threadView.working")}</span>
           {startedAt ? <span className="text-subtle tabular-nums">{formatDuration(now - startedAt)}</span> : null}
         </span>
       ) : thread?.readOnly ? (
         <span className="flex shrink-0 items-center gap-1.5 px-1 text-xs text-subtle">
           <LockIcon size={12} />
-          <span className="@max-[420px]:hidden">Read-only</span>
+          <span className="@max-[420px]:hidden">{t("threadView.readOnly")}</span>
         </span>
       ) : null}
       {props.running ? (
-        <Tip label="Stop the turn" shortcut={["Esc"]}>
-          <IconButton label="Stop the turn" onClick={() => void controller.stop(session.sessionId)}>
+        <Tip label={t("threadView.stopTurn")} shortcut={["Esc"]}>
+          <IconButton label={t("threadView.stopTurn")} onClick={() => void controller.stop(session.sessionId)}>
             <SquareIcon weight="fill" size={11} />
           </IconButton>
         </Tip>
       ) : null}
       <HiddenCardsButton sessionId={session.sessionId} running={props.running} />
-      <Tip label={filesOpen ? "Hide files" : "Show files"} shortcut={[MOD, "Shift", "E"]}>
-        <IconButton label={filesOpen ? "Hide files" : "Show files"} active={filesOpen} onClick={() => controller.toggleFiles()}>
+      <Tip label={filesOpen ? t("threadView.hideFiles") : t("threadView.showFiles")} shortcut={[MOD, "Shift", "E"]}>
+        <IconButton label={filesOpen ? t("threadView.hideFiles") : t("threadView.showFiles")} active={filesOpen} onClick={() => controller.toggleFiles()}>
           <TreeStructureIcon size={15} />
         </IconButton>
       </Tip>
       <span className="@max-[360px]:hidden">
-        <Tip label="Open in VS Code">
-          <IconButton label="Open in VS Code" onClick={() => void controller.openFolder(session.cwd, "editor")}>
+        <Tip label={t("threadView.openInVsCode")}>
+          <IconButton label={t("threadView.openInVsCode")} onClick={() => void controller.openFolder(session.cwd, "editor")}>
             <CodeIcon size={15} />
           </IconButton>
         </Tip>
       </span>
       <Menu>
-        <Tip label="More">
+        <Tip label={t("threadView.more")}>
           <MenuTrigger asChild>
-            <IconButton label="Thread actions">
+            <IconButton label={t("threadView.threadActions")}>
               <DotsThreeIcon size={16} />
             </IconButton>
           </MenuTrigger>
         </Tip>
         <MenuContent align="end">
           <MenuItem icon={<PencilSimpleIcon size={14} />} onSelect={() => setRenaming(true)}>
-            Rename
+            {t("threadView.rename")}
           </MenuItem>
           <MenuItem icon={<ArrowsInIcon size={14} />} onSelect={() => void controller.compact(session.sessionId)} disabled={thread?.readOnly}>
-            Compact context
+            {t("threadView.compactContext")}
           </MenuItem>
           <MenuItem icon={<FolderOpenIcon size={14} />} onSelect={() => void controller.openFolder(session.cwd, "files")}>
             {revealLabel()}
           </MenuItem>
           <MenuItem icon={<CopyIcon size={14} />} onSelect={() => void copyText(session.sessionId)}>
-            Copy session ID
+            {t("threadView.copySessionId")}
           </MenuItem>
           <MenuSeparator />
           <MenuItem icon={<ArchiveIcon size={14} />} onSelect={() => void controller.archive(session.sessionId)}>
-            Archive thread
+            {t("threadView.archiveThread")}
           </MenuItem>
         </MenuContent>
       </Menu>
@@ -237,13 +238,13 @@ function ProjectChip(props: { cwd: string }) {
       </MenuTrigger>
       <MenuContent>
         <MenuItem icon={<NotePencilIcon size={14} />} onSelect={() => controller.newThread(props.cwd)}>
-          New thread in {basename(props.cwd)}
+          {t("threadView.newThreadIn", { name: basename(props.cwd) })}
         </MenuItem>
         <MenuItem icon={<FolderOpenIcon size={14} />} onSelect={() => void controller.openFolder(props.cwd, "files")}>
           {revealLabel()}
         </MenuItem>
         <MenuItem icon={<CodeIcon size={14} />} onSelect={() => void controller.openFolder(props.cwd, "editor")}>
-          Open in VS Code
+          {t("threadView.openInVsCode")}
         </MenuItem>
       </MenuContent>
     </Menu>
@@ -262,7 +263,7 @@ function TitleField(props: { initial: string; onDone: (title: string | null) => 
   return (
     <input
       autoFocus
-      aria-label="Thread title"
+      aria-label={t("threadView.threadTitle")}
       defaultValue={props.initial}
       onFocus={(e) => e.currentTarget.select()}
       onBlur={(e) => finish(e.currentTarget.value)}
@@ -299,20 +300,25 @@ function HiddenCardsButton(props: { sessionId: string; running: boolean }) {
     }
     const out: string[] = [];
     if (hidden.includes(`plan:${props.sessionId}`) && planShown(fold.meta.todoList, props.running)) {
-      out.push("plan");
+      out.push(t("threadView.cardPlan"));
     }
     if (hidden.includes(`goal:${props.sessionId}`) && goalView(fold) !== null) {
-      out.push("goal");
+      out.push(t("threadView.cardGoal"));
     }
     if (hidden.includes(`tasks:${props.sessionId}`) && backgroundTasks(fold).length > 0) {
-      out.push("background tasks");
+      out.push(t("threadView.cardBackgroundTasks"));
     }
     return out.join(", ");
   });
   if (!names) {
     return null;
   }
-  const label = `Show the ${names.replace(/, ([^,]*)$/, " and $1")}`;
+  const parts = names.split(", ");
+  const joined =
+    parts.length === 1
+      ? parts[0]!
+      : parts.slice(0, -1).join(t("threadView.listSeparator")) + t("threadView.listAnd") + parts[parts.length - 1]!;
+  const label = t("threadView.showCards", { names: joined });
   return (
     <Tip label={label}>
       <IconButton label={label} onClick={() => controller.showThreadCards(props.sessionId)}>
@@ -335,7 +341,7 @@ function Dock(props: { session: SessionSummary; thread: ThreadState | null; runn
   // Known to be off, not merely not loaded yet: only then is switching catch-up on something to offer.
   const catchUpOff = useApp((s) => s.feedSettings?.catchUp === false);
   return (
-    <section aria-label="Composer" className="shrink-0">
+    <section aria-label={t("threadView.composer")} className="shrink-0">
       <div className="mx-auto flex w-full max-w-[776px] flex-col gap-2 px-3 pb-2 @min-[400px]:px-4 @min-[520px]:px-6">
         {thread?.readOnly ? (
           <ReadOnlyNotice
@@ -395,12 +401,12 @@ function BackgroundTasks(props: { sessionId: string }) {
     <div className="flex items-center gap-2 rounded-xl bg-raised px-3 py-1.5 text-xs text-muted shadow-card">
       <Spinner size={11} className="shrink-0 text-accent-text" />
       <span className="min-w-0 flex-1 truncate">
-        {count === 1 ? "1 task is running in the background" : `${count} tasks are running in the background`}
+        {count === 1 ? t("threadView.backgroundTasks.one") : t("threadView.backgroundTasks.other", { count })}
       </span>
       <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" loading={busy} onClick={() => void controller.taskAction(props.sessionId, "stopAll")}>
-        <StopCircleIcon size={12} /> Stop all
+        <StopCircleIcon size={12} /> {t("threadView.stopAll")}
       </Button>
-      <CloseCard label="Hide background tasks" onClose={() => controller.setCardHidden(`tasks:${props.sessionId}`, true)} />
+      <CloseCard label={t("threadView.hideBackgroundTasks")} onClose={() => controller.setCardHidden(`tasks:${props.sessionId}`, true)} />
     </div>
   );
 }
@@ -416,10 +422,10 @@ function MissingThread() {
         <CaptionSpacer />
       </header>
       <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-[12vh] text-center">
-        <p className="font-display text-2xl text-fg">This thread is not here anymore</p>
-        <p className="max-w-[40ch] text-sm text-muted">It may have been archived or removed with its project.</p>
+        <p className="font-display text-2xl text-fg">{t("threadView.missingTitle")}</p>
+        <p className="max-w-[40ch] text-sm text-muted">{t("threadView.missingBody")}</p>
         <button type="button" className="mt-2 text-sm font-medium text-accent-text hover:underline" onClick={() => controller.newThread()}>
-          Start a new thread
+          {t("threadView.startNewThread")}
         </button>
       </div>
     </div>

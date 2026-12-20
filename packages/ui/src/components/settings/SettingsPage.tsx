@@ -12,6 +12,7 @@ import { CODE_THEME_LABELS, updateSummary } from "../sidebar/Sidebar.js";
 import { Modal } from "../ui/overlays.js";
 import { TopBar } from "../chrome.js";
 import { Button, IconButton, MOD, cn } from "../ui/primitives.js";
+import { LOCALES, t, type MsgKey } from "../../i18n/index.js";
 
 /** A row's control: one choice out of a few. Scrolls sideways when the row is too narrow to wrap. */
 function Pick<T extends string | null>(props: {
@@ -90,15 +91,15 @@ function Fact(props: { label: string; value: string }) {
   );
 }
 
-const THEMES: readonly { value: ThemePref; label: string }[] = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
+const THEMES: readonly { value: ThemePref; labelKey: MsgKey }[] = [
+  { value: "system", labelKey: "settings.theme.system" },
+  { value: "light", labelKey: "settings.theme.light" },
+  { value: "dark", labelKey: "settings.theme.dark" },
 ];
 
-const GROUPS: readonly { value: GroupBy; label: string }[] = [
-  { value: "project", label: "Project" },
-  { value: "status", label: "Status" },
+const GROUPS: readonly { value: GroupBy; labelKey: MsgKey }[] = [
+  { value: "project", labelKey: "settings.groupBy.project" },
+  { value: "status", labelKey: "settings.groupBy.status" },
 ];
 
 const INPUT_CLASS =
@@ -125,13 +126,13 @@ function AddAccountModal(props: { open: boolean; onOpenChange: (open: boolean) =
     <Modal
       open={props.open}
       onOpenChange={props.onOpenChange}
-      title="Add account"
-      description="Separate logins for work, personal, or a client. Each runs under its own Muse profile."
+      title={t("settings.account.add")}
+      description={t("settings.account.addDescription")}
     >
       <div className="mt-4 flex flex-col gap-3">
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-medium text-muted" htmlFor="account-add-id">
-            Account id
+            {t("settings.account.idLabel")}
           </label>
           <input
             id="account-add-id"
@@ -144,28 +145,28 @@ function AddAccountModal(props: { open: boolean; onOpenChange: (open: boolean) =
         </div>
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-medium text-muted" htmlFor="account-add-name">
-            Name
+            {t("settings.account.nameLabel")}
           </label>
           <input
             id="account-add-name"
             type="text"
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="Optional"
+            placeholder={t("settings.account.namePlaceholder")}
             className={INPUT_CLASS}
           />
         </div>
         <div className="flex items-center justify-between gap-4">
-          <p className="text-sm text-fg">Copy settings from the default login</p>
-          <Toggle checked={seedFromDefault} onChange={setSeedFromDefault} label="Copy settings from the default login" />
+          <p className="text-sm text-fg">{t("settings.account.copySettings")}</p>
+          <Toggle checked={seedFromDefault} onChange={setSeedFromDefault} label={t("settings.account.copySettings")} />
         </div>
       </div>
       <div className="mt-6 flex justify-end gap-2">
         <Button variant="ghost" onClick={() => props.onOpenChange(false)}>
-          Cancel
+          {t("settings.cancel")}
         </Button>
         <Button variant="primary" disabled={!id.trim()} onClick={() => void submit()}>
-          Add account
+          {t("settings.account.add")}
         </Button>
       </div>
     </Modal>
@@ -187,10 +188,10 @@ function RenameAccountModal(props: { account: AccountView | null; onOpenChange: 
   }
 
   return (
-    <Modal open={props.account !== null} onOpenChange={props.onOpenChange} title="Rename account">
+    <Modal open={props.account !== null} onOpenChange={props.onOpenChange} title={t("settings.account.renameTitle")}>
       <div className="mt-4 flex flex-col gap-1.5">
         <label className="text-xs font-medium text-muted" htmlFor="account-rename-name">
-          Name
+          {t("settings.account.nameLabel")}
         </label>
         <input
           id="account-rename-name"
@@ -202,10 +203,10 @@ function RenameAccountModal(props: { account: AccountView | null; onOpenChange: 
       </div>
       <div className="mt-6 flex justify-end gap-2">
         <Button variant="ghost" onClick={() => props.onOpenChange(false)}>
-          Cancel
+          {t("settings.cancel")}
         </Button>
         <Button variant="primary" disabled={!name.trim()} onClick={() => void submit()}>
-          Rename
+          {t("settings.account.rename")}
         </Button>
       </div>
     </Modal>
@@ -224,15 +225,15 @@ function RemoveAccountModal(props: { account: AccountView | null; onOpenChange: 
     <Modal
       open={props.account !== null}
       onOpenChange={props.onOpenChange}
-      title="Remove this account?"
-      description="The profile's local settings are deleted. Any threads that used it keep running under it until they end."
+      title={t("settings.account.removeTitle")}
+      description={t("settings.account.removeDescription")}
     >
       <div className="mt-6 flex justify-end gap-2">
         <Button variant="ghost" onClick={() => props.onOpenChange(false)}>
-          Cancel
+          {t("settings.cancel")}
         </Button>
         <Button variant="danger" onClick={() => void submit()}>
-          Remove account
+          {t("settings.account.remove")}
         </Button>
       </div>
     </Modal>
@@ -269,14 +270,14 @@ function DeviceLoginModal(props: { login: AccountLoginState | null; controller: 
     <Modal
       open={login !== null}
       onOpenChange={(open) => !open && props.controller.cancelLogin()}
-      title={isDone ? "Signed in" : "Log in with a device code"}
+      title={isDone ? t("settings.deviceLogin.signedInTitle") : t("settings.deviceLogin.title")}
     >
       {login && isFallback ? (
         <>
           <p className="mt-4 text-sm text-fg">{login.fallback}</p>
           <div className="mt-6 flex justify-end">
             <Button variant="secondary" onClick={() => props.controller.cancelLogin()}>
-              Close
+              {t("settings.close")}
             </Button>
           </div>
         </>
@@ -284,24 +285,24 @@ function DeviceLoginModal(props: { login: AccountLoginState | null; controller: 
       {login && !isFallback && "status" in login ? (
         isDone ? (
           <p className="mt-4 flex items-center gap-2 text-sm text-fg">
-            <CheckCircleIcon size={16} className="text-ok-text" /> Signed in.
+            <CheckCircleIcon size={16} className="text-ok-text" /> {t("settings.deviceLogin.signedIn")}
           </p>
         ) : (
           <div className="mt-4 flex flex-col gap-3">
             {login.code ? (
               <code className="self-start rounded-lg bg-sunken px-3 py-2 font-mono text-lg tabular-nums text-fg">{login.code}</code>
             ) : (
-              <p className="text-sm text-subtle">Waiting for Muse to print the sign-in link…</p>
+              <p className="text-sm text-subtle">{t("settings.deviceLogin.waiting")}</p>
             )}
-            <p className="text-sm text-muted">Open the sign-in page and enter this code.</p>
-            <p className="text-xs text-subtle">This window updates on its own once sign-in completes.</p>
+            <p className="text-sm text-muted">{t("settings.deviceLogin.enterCode")}</p>
+            <p className="text-xs text-subtle">{t("settings.deviceLogin.autoUpdate")}</p>
             <div className="mt-3 flex justify-end gap-2">
               <Button variant="ghost" onClick={() => props.controller.cancelLogin()}>
-                Close
+                {t("settings.close")}
               </Button>
               {login.url ? (
                 <OpenLinkButton href={login.url}>
-                  <ArrowSquareOutIcon size={14} /> Open sign-in page
+                  <ArrowSquareOutIcon size={14} /> {t("settings.deviceLogin.openPage")}
                 </OpenLinkButton>
               ) : null}
             </div>
@@ -349,20 +350,27 @@ export function SettingsPage() {
       <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
       <header {...drag} className="mx-auto flex w-full max-w-[720px] shrink-0 items-center gap-3 px-4 pt-8 pb-1 @min-[520px]:px-6">
         <Button size="sm" variant="ghost" onClick={() => controller.goBack()}>
-          <ArrowLeftIcon size={14} /> Back
+          <ArrowLeftIcon size={14} /> {t("settings.back")}
         </Button>
         <div className="min-w-0 flex-1">
-          <h1 className="text-lg font-semibold text-fg">Settings</h1>
-          <p className="text-xs text-muted">Kept on this device. Most settings leave running threads alone; the sandbox and YOLO switches restart Muse hosts at once.</p>
+          <h1 className="text-lg font-semibold text-fg">{t("settings.title")}</h1>
+          <p className="text-xs text-muted">{t("settings.subtitle")}</p>
         </div>
       </header>
 
       <div className="mx-auto w-full min-w-0 max-w-[720px] px-4 pb-16 @min-[520px]:px-6">
-        <Section title="Appearance">
-          <Row label="Theme" description="Light, dark, or whatever this device is set to.">
-            <Pick value={prefs.theme} options={THEMES} onChange={(value) => controller.setTheme(value)} />
+        <Section title={t("settings.section.appearance")}>
+          <Row label={t("settings.theme.label")} description={t("settings.theme.description")}>
+            <Pick value={prefs.theme} options={THEMES.map((option) => ({ value: option.value, label: t(option.labelKey) }))} onChange={(value) => controller.setTheme(value)} />
           </Row>
-          <Row label="Code" description="Colours for code and diffs, independent of the app's own theme.">
+          <Row label={t("settings.language.label")} description={t("settings.language.description")}>
+            <Pick
+              value={prefs.language}
+              options={LOCALES.map((l) => ({ value: l.value, label: l.label }))}
+              onChange={(value) => controller.setLanguage(value)}
+            />
+          </Row>
+          <Row label={t("settings.code.label")} description={t("settings.code.description")}>
             <Pick
               value={prefs.codeTheme}
               options={CODE_THEMES.map((name) => ({ value: name as CodeTheme, label: CODE_THEME_LABELS[name] }))}
@@ -370,48 +378,48 @@ export function SettingsPage() {
             />
           </Row>
           <Row
-            label="Zoom"
-            description={`How big the whole interface is. ${MOD} plus, ${MOD} minus and ${MOD} 0 adjust it anywhere; the percentage resets it.`}
+            label={t("settings.zoom.label")}
+            description={t("settings.zoom.description", { mod: MOD })}
           >
             <div className="flex items-center gap-1">
-              <IconButton label="Zoom out" size="xs" onClick={() => controller.zoomOut()} disabled={prefs.zoom <= ZOOM_MIN}>
+              <IconButton label={t("settings.zoom.out")} size="xs" onClick={() => controller.zoomOut()} disabled={prefs.zoom <= ZOOM_MIN}>
                 <MinusIcon size={14} />
               </IconButton>
               <button
                 type="button"
-                title="Reset zoom to 100%"
+                title={t("settings.zoom.reset")}
                 onClick={() => controller.resetZoom()}
                 className="h-6 min-w-11 rounded-md px-1.5 text-xs text-muted tabular-nums transition-colors duration-100 hover:bg-hover hover:text-fg"
               >
                 {Math.round(prefs.zoom * 100)}%
               </button>
-              <IconButton label="Zoom in" size="xs" onClick={() => controller.zoomIn()} disabled={prefs.zoom >= ZOOM_MAX}>
+              <IconButton label={t("settings.zoom.in")} size="xs" onClick={() => controller.zoomIn()} disabled={prefs.zoom >= ZOOM_MAX}>
                 <PlusIcon size={14} />
               </IconButton>
             </div>
           </Row>
           <Row
-            label="Session statistics"
-            description="Telemetry pills above the composer: turns, speed and token usage for the open thread. Off by default."
+            label={t("settings.telemetry.label")}
+            description={t("settings.telemetry.description")}
           >
             <Toggle
               checked={prefs.showTelemetry}
-              label="Session statistics"
+              label={t("settings.telemetry.label")}
               onChange={(on) => controller.setPrefs({ showTelemetry: on })}
             />
           </Row>
           <Row
-            label="Keep work expanded"
-            description="List every step a finished turn took instead of folding them into one line. Useful with a screen reader."
+            label={t("settings.expandWork.label")}
+            description={t("settings.expandWork.description")}
           >
-            <Toggle checked={prefs.expandWork} label="Keep work expanded" onChange={(on) => controller.setPrefs({ expandWork: on })} />
+            <Toggle checked={prefs.expandWork} label={t("settings.expandWork.label")} onChange={(on) => controller.setPrefs({ expandWork: on })} />
           </Row>
         </Section>
 
-        <Section title="New threads">
-          <Row label="Model" description="What a new thread starts on. Changing it here leaves running threads alone.">
+        <Section title={t("settings.section.newThreads")}>
+          <Row label={t("settings.model.label")} description={t("settings.model.description")}>
             {models.length === 0 ? (
-              <p className="text-xs text-subtle">No models loaded</p>
+              <p className="text-xs text-subtle">{t("settings.noModels")}</p>
             ) : (
               <Pick
                 value={prefs.defaultModelId}
@@ -419,14 +427,14 @@ export function SettingsPage() {
                   value: model.modelId,
                   // The contributor variants share a display name, so without this the list offers the same
                   // word twice and there is no way to tell which button is which.
-                  label: model.contributor ? `${modelDisplayName(model.modelId)} · Contributor` : modelDisplayName(model.modelId),
-                  hint: model.contributor ? "Contributor tier: prompts and outputs may be used for product improvement." : undefined,
+                  label: model.contributor ? t("settings.model.contributorLabel", { name: modelDisplayName(model.modelId) }) : modelDisplayName(model.modelId),
+                  hint: model.contributor ? t("settings.model.contributorHint") : undefined,
                 }))}
                 onChange={(value) => void controller.setModel(value as string)}
               />
             )}
           </Row>
-          <Row label="Permissions" description="What Muse may do before it asks you.">
+          <Row label={t("settings.permissions.label")} description={t("settings.permissions.description")}>
             <div className="flex min-w-0 w-full flex-col items-end gap-1 @min-[520px]:w-auto">
               <Pick
                 value={prefs.defaultMode}
@@ -435,15 +443,15 @@ export function SettingsPage() {
                 disabled={yoloSettings?.enabled === true}
               />
               {yoloSettings?.enabled ? (
-                <p className="text-xs text-subtle">YOLO owns every thread&apos;s mode while it is on. Switch it off to choose.</p>
+                <p className="text-xs text-subtle">{t("settings.permissions.yoloNote")}</p>
               ) : null}
             </div>
           </Row>
-          <Row label="Reasoning effort" description="How long the model thinks before answering. Auto lets Muse choose per turn.">
+          <Row label={t("settings.effort.label")} description={t("settings.effort.description")}>
             <Pick<ReasoningEffort | null>
               value={prefs.effort}
               options={[
-                { value: null, label: "Auto", hint: "Muse picks the effort for each turn" },
+                { value: null, label: t("settings.effort.auto"), hint: t("settings.effort.autoHint") },
                 ...LEVELS.map((level) => ({ value: level.value, label: level.label, hint: level.description })),
               ]}
               onChange={(value) => controller.setEffort(value)}
@@ -451,94 +459,94 @@ export function SettingsPage() {
           </Row>
         </Section>
 
-        <Section title="Accounts">
+        <Section title={t("settings.section.accounts")}>
           {metaApiKeyInherited ? (
             <Row
               label={
                 <span className="inline-flex items-center gap-1.5">
                   <WarningIcon size={14} className="text-warn-text" />
-                  Accounts share one login
+                  {t("settings.accountsShared.label")}
                 </span>
               }
-              description="META_API_KEY is set in Helicon's environment. Every account inherits it, so they all use the same Meta login. Unset it in your environment to keep accounts separate."
+              description={t("settings.accountsShared.description")}
               descriptionClassName="text-warn-text"
             />
           ) : null}
-          <Row label="Add account" description="Separate logins for work, personal, or a client. Each runs under its own Muse profile.">
+          <Row label={t("settings.account.add")} description={t("settings.account.addDescription")}>
             {accounts === null ? (
-              <p className="text-xs text-subtle">Loading…</p>
+              <p className="text-xs text-subtle">{t("settings.loading")}</p>
             ) : (
               <Button size="sm" variant="secondary" onClick={() => setAddOpen(true)}>
-                <PlusIcon size={13} /> Add account
+                <PlusIcon size={13} /> {t("settings.account.add")}
               </Button>
             )}
           </Row>
           {accounts?.map((account) => (
-            <Row key={account.id} label={account.name} description={account.hasLogin ? (account.email ?? "Signed in") : "Not signed in"}>
+            <Row key={account.id} label={account.name} description={account.hasLogin ? (account.email ?? t("settings.account.signedIn")) : t("settings.account.notSignedIn")}>
               <div className="flex items-center gap-2">
                 {!account.hasLogin ? (
                   <Button size="sm" variant="secondary" onClick={() => void controller.beginLogin(account.id)}>
-                    <SignInIcon size={13} /> Log in
+                    <SignInIcon size={13} /> {t("settings.account.logIn")}
                   </Button>
                 ) : null}
                 <Button size="sm" variant="secondary" onClick={() => setRenaming(account)}>
-                  <PencilSimpleIcon size={13} /> Rename
+                  <PencilSimpleIcon size={13} /> {t("settings.account.rename")}
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => setRemoving(account)}>
-                  <TrashIcon size={13} /> Remove account
+                  <TrashIcon size={13} /> {t("settings.account.remove")}
                 </Button>
               </div>
             </Row>
           ))}
         </Section>
 
-        <Section title="Threads list">
-          <Row label="Group by" description="How the sidebar arranges threads.">
-            <Pick value={prefs.groupBy} options={GROUPS} onChange={(value) => controller.setGroupBy(value)} />
+        <Section title={t("settings.section.threadsList")}>
+          <Row label={t("settings.groupBy.label")} description={t("settings.groupBy.description")}>
+            <Pick value={prefs.groupBy} options={GROUPS.map((option) => ({ value: option.value, label: t(option.labelKey) }))} onChange={(value) => controller.setGroupBy(value)} />
           </Row>
         </Section>
 
-        <Section title="Composer">
+        <Section title={t("settings.section.composer")}>
           <Row
-            label="Enter steers the turn"
-            description={`While a turn is running, Enter adds the message to this turn instead of queueing it for later. ${MOD}+Enter queues instead. Off keeps Enter queueing.`}
+            label={t("settings.steer.label")}
+            description={t("settings.steer.description", { mod: MOD })}
           >
             <Toggle
               checked={prefs.steerByDefault}
-              label="Enter steers the turn"
+              label={t("settings.steer.label")}
               onChange={(on) => controller.setPrefs({ steerByDefault: on })}
             />
           </Row>
         </Section>
 
-        <Section title="Thread titles">
+        <Section title={t("settings.section.threadTitles")}>
           <Row
-            label="Generate titles"
-            description="Name new threads with one cheap model call instead of echoing the first prompt, and rename up to 30 recent threads that still echo. The calls run on your Muse Code plan. Off keeps the echo and makes no calls at all."
+            label={t("settings.titleGen.label")}
+            description={t("settings.titleGen.description")}
           >
             {titleSettings ? (
               <Toggle
                 checked={titleSettings.enabled}
-                label="Generate titles"
+                label={t("settings.titleGen.label")}
                 onChange={(on) => void controller.setTitleEnabled(on)}
               />
             ) : (
-              <p className="text-xs text-subtle">Loading…</p>
+              <p className="text-xs text-subtle">{t("settings.loading")}</p>
             )}
           </Row>
           {titleSettings?.enabled ? (
-            <Row label="Title model" description="Which model writes the titles. Muse default lets the CLI choose.">
+            <Row label={t("settings.titleModel.label")} description={t("settings.titleModel.description")}>
               {models.length === 0 ? (
-                <p className="text-xs text-subtle">No models loaded</p>
+                <p className="text-xs text-subtle">{t("settings.noModels")}</p>
               ) : (
                 <Pick<string | null>
                   value={titleSettings.modelId}
                   options={[
-                    { value: null, label: "Muse default" },
+                    { value: null, label: t("settings.titleModel.default") },
                     ...models.map((model) => ({
                       value: model.modelId as string | null,
-                      label: model.contributor ? `${modelDisplayName(model.modelId)} · Contributor` : modelDisplayName(model.modelId),
-                      hint: model.contributor ? "Contributor tier: prompts and outputs may be used for product improvement." : undefined,
+                      label: model.contributor ? t("settings.model.contributorLabel", { name: modelDisplayName(model.modelId) }) : modelDisplayName(model.modelId),
+                      hint: model.contributor ? t("settings.model.contributorHint") : undefined,
                     })),
                   ]}
                   onChange={(value) => void controller.setTitleModel(value)}
@@ -548,94 +556,90 @@ export function SettingsPage() {
           ) : null}
         </Section>
 
-        <Section title="Live updates">
+        <Section title={t("settings.section.liveUpdates")}>
           <Row
-            label="Keep threads live when Muse goes quiet"
-            description="If Muse stops sending a thread's updates, Helicon asks for them every few seconds instead of waiting. Off by default while this is new."
+            label={t("settings.catchUp.label")}
+            description={t("settings.catchUp.description")}
           >
             {feedSettings ? (
               <Toggle
                 checked={feedSettings.catchUp}
-                label="Keep threads live when Muse goes quiet"
+                label={t("settings.catchUp.label")}
                 onChange={(on) => void controller.setCatchUp(on)}
               />
             ) : (
-              <p className="text-xs text-subtle">Loading…</p>
+              <p className="text-xs text-subtle">{t("settings.loading")}</p>
             )}
           </Row>
         </Section>
 
-        <Section title="Approvals">
+        <Section title={t("settings.section.approvals")}>
           <Row
-            label="Answer approvals for me"
+            label={t("settings.approvals.label")}
             description={
-              bypassAll
-                ? "Every request is allowed once, in every thread, without showing you the command. Off when Helicon closes."
-                : "Muse asks whenever it cannot resolve a command, whatever its permission mode. This answers those for you, until Helicon closes."
+              bypassAll ? t("settings.approvals.descriptionActive") : t("settings.approvals.descriptionInactive")
             }
           >
             <Toggle
               checked={bypassAll}
-              label="Answer approvals for me"
+              label={t("settings.approvals.label")}
               onChange={(on) => (on ? setConfirmBypass(true) : controller.setBypassAll(false))}
             />
           </Row>
           {armedThreads > 0 ? (
-            <Row label={`${armedThreads} thread${armedThreads === 1 ? "" : "s"} answering on their own`} description="Armed from an approval card.">
+            <Row label={armedThreads === 1 ? t("settings.approvals.armed.one", { count: armedThreads }) : t("settings.approvals.armed.other", { count: armedThreads })} description={t("settings.approvals.armedDescription")}>
               <Button size="sm" variant="secondary" onClick={() => controller.clearThreadBypass()}>
-                Ask again in all threads
+                {t("settings.approvals.askAgain")}
               </Button>
             </Row>
           ) : null}
         </Section>
 
-        <Section title="YOLO mode">
+        <Section title={t("settings.section.yolo")}>
           <Row
-            label="YOLO mode"
-            description="Like muse --yolo: nothing asks for approval in any thread, new threads run without sandbox confinement, and workspaces are trusted. Existing threads keep the sandbox posture they started with. Flipping it restarts the running Muse hosts, interrupting their turns."
+            label={t("settings.section.yolo")}
+            description={t("settings.yolo.description")}
           >
             {yoloSettings ? (
               <Toggle
                 checked={yoloSettings.enabled}
-                label="YOLO mode"
+                label={t("settings.section.yolo")}
                 onChange={(on) => (on ? setConfirmYolo(true) : void controller.setYoloEnabled(false))}
               />
             ) : (
-              <p className="text-xs text-subtle">Loading…</p>
+              <p className="text-xs text-subtle">{t("settings.loading")}</p>
             )}
           </Row>
         </Section>
 
-        <Section title="Sandbox">
+        <Section title={t("settings.section.sandbox")}>
           <Row
-            label="Disable sandboxing"
+            label={t("settings.sandbox.label")}
             description={
-              yoloSettings?.enabled
-                ? "Off because YOLO mode is on: YOLO already runs new threads without sandbox confinement. Switch YOLO off to control this separately."
-                : "Muse's shells run sandboxed: filesystem and network access is confined. Switching this off lifts that confinement for new threads; existing threads keep the posture they started with. Flipping it restarts the running Muse hosts, interrupting their turns."
+              yoloSettings?.enabled ? t("settings.sandbox.descriptionYolo") : t("settings.sandbox.descriptionNormal")
             }
           >
             {sandboxSettings ? (
               <Toggle
                 checked={sandboxSettings.disabled}
-                label="Disable sandboxing"
+                label={t("settings.sandbox.label")}
                 disabled={yoloSettings?.enabled === true}
                 onChange={(on) => (on ? setConfirmSandbox(true) : void controller.setSandboxDisabled(false))}
               />
             ) : (
-              <p className="text-xs text-subtle">Loading…</p>
+              <p className="text-xs text-subtle">{t("settings.loading")}</p>
             )}
           </Row>
         </Section>
 
-        <Section title="Notifications">
+        <Section title={t("settings.section.notifications")}>
           <Row
-            label="Tell me when a thread needs me"
-            description="A system notification when a thread asks for approval, asks a question, finishes, fails, or its goal stops moving. Only while this window is in the background."
+            label={t("settings.notifications.label")}
+            description={t("settings.notifications.description")}
           >
             <Toggle
               checked={prefs.notifications}
-              label="Notifications"
+              label={t("settings.section.notifications")}
               // Switching on has to ask, and a browser only grants permission from a real press.
               onChange={(on) => (on ? void controller.askToNotify() : controller.setPrefs({ notifications: false }))}
             />
@@ -643,50 +647,50 @@ export function SettingsPage() {
         </Section>
 
         {updates ? (
-          <Section title="Updates">
-            <Row label={`Helicon ${updates.currentVersion ?? ""}`} description={updateSummary(updates, prefs.autoUpdate, prefs.updatesPaused, now)}>
+          <Section title={t("settings.section.updates")}>
+            <Row label={t("settings.updates.current", { version: updates.currentVersion ?? "" })} description={updateSummary(updates, prefs.autoUpdate, prefs.updatesPaused, now)}>
               <div className="flex flex-wrap items-center gap-2">
                 {updates.status === "ready" ? (
                   <Button size="sm" variant="primary" onClick={() => controller.restartToUpdate()}>
-                    <ArrowClockwiseIcon size={13} /> Restart to update
+                    <ArrowClockwiseIcon size={13} /> {t("settings.updates.restart")}
                   </Button>
                 ) : null}
                 {updates.status === "available" ? (
                   <Button size="sm" variant="secondary" onClick={() => controller.downloadUpdate()}>
-                    <ArrowLineDownIcon size={13} /> Download
+                    <ArrowLineDownIcon size={13} /> {t("settings.updates.download")}
                   </Button>
                 ) : null}
                 <Button size="sm" variant="secondary" disabled={busy} onClick={() => controller.checkForUpdates()}>
-                  <ArrowsClockwiseIcon size={13} className={cn(updates.status === "checking" && "animate-spin")} /> Check now
+                  <ArrowsClockwiseIcon size={13} className={cn(updates.status === "checking" && "animate-spin")} /> {t("settings.updates.checkNow")}
                 </Button>
               </div>
             </Row>
-            {updates.error ? <Row label="Last error" description={updates.error} /> : null}
-            <Row label="Automatic updates" description="Download new versions in the background and install them when Helicon closes.">
-              <Toggle checked={prefs.autoUpdate} label="Automatic updates" onChange={(on) => controller.setAutoUpdate(on)} />
+            {updates.error ? <Row label={t("settings.updates.lastError")} description={updates.error} /> : null}
+            <Row label={t("settings.autoUpdate.label")} description={t("settings.autoUpdate.description")}>
+              <Toggle checked={prefs.autoUpdate} label={t("settings.autoUpdate.label")} onChange={(on) => controller.setAutoUpdate(on)} />
             </Row>
-            <Row label="Pause updates" description="No checking, downloading or installing until you resume.">
-              <Toggle checked={prefs.updatesPaused} label="Pause updates" onChange={(on) => controller.setUpdatesPaused(on)} />
+            <Row label={t("settings.pauseUpdates.label")} description={t("settings.pauseUpdates.description")}>
+              <Toggle checked={prefs.updatesPaused} label={t("settings.pauseUpdates.label")} onChange={(on) => controller.setUpdatesPaused(on)} />
             </Row>
           </Section>
         ) : null}
 
-        <Section title="Environment">
-          <Row label="What's new" description="The release notes for this version, as they appear after Helicon updates itself.">
+        <Section title={t("settings.section.environment")}>
+          <Row label={t("settings.whatsNew.label")} description={t("settings.whatsNew.description")}>
             <Button size="sm" variant="secondary" onClick={() => controller.setWhatsNewOpen(true)}>
-              <ScrollIcon size={13} /> Read
+              <ScrollIcon size={13} /> {t("settings.whatsNew.read")}
             </Button>
           </Row>
-          <Fact label="Helicon" value={env?.version ?? "Unknown"} />
-          <Fact label="Platform" value={env?.platform ?? "Unknown"} />
+          <Fact label="Helicon" value={env?.version ?? t("settings.env.unknown")} />
+          <Fact label={t("settings.env.platform")} value={env?.platform ?? t("settings.env.unknown")} />
           {env?.platform === "win32" ? (
             <Fact
-              label="Muse runs"
-              value={env.runtime === "native" ? "Natively on Windows" : `In WSL${env.wslAvailable && env.defaultDistro ? ` (${env.defaultDistro})` : ""}`}
+              label={t("settings.env.museRuns")}
+              value={env.runtime === "native" ? t("settings.env.nativeWindows") : env.wslAvailable && env.defaultDistro ? t("settings.env.inWslDistro", { distro: env.defaultDistro }) : t("settings.env.inWsl")}
             />
           ) : null}
-          <Fact label="Muse" value={env?.musePath ?? (env?.museFound ? "Found" : "Not found")} />
-          <Fact label="Sessions" value={env?.persistent ? "Kept on disk" : "In memory only"} />
+          <Fact label="Muse" value={env?.musePath ?? (env?.museFound ? t("settings.env.found") : t("settings.env.notFound"))} />
+          <Fact label={t("settings.env.sessions")} value={env?.persistent ? t("settings.env.keptOnDisk") : t("settings.env.inMemory")} />
         </Section>
       </div>
       </div>
@@ -694,12 +698,12 @@ export function SettingsPage() {
       <Modal
         open={confirmBypass}
         onOpenChange={setConfirmBypass}
-        title="Answer approvals for you?"
-        description="Every approval Muse raises, in any thread, is allowed once without showing you the command first. Muse asks about the commands it could not resolve, so these are the ones nothing else has checked. This lasts until you close Helicon."
+        title={t("settings.confirmBypass.title")}
+        description={t("settings.confirmBypass.description")}
       >
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setConfirmBypass(false)}>
-            Keep asking
+            {t("settings.keepAsking")}
           </Button>
           <Button
             variant="danger"
@@ -708,7 +712,7 @@ export function SettingsPage() {
               controller.setBypassAll(true);
             }}
           >
-            Answer them for me
+            {t("settings.confirmBypass.confirm")}
           </Button>
         </div>
       </Modal>
@@ -716,12 +720,12 @@ export function SettingsPage() {
       <Modal
         open={confirmYolo}
         onOpenChange={setConfirmYolo}
-        title="Turn on YOLO mode?"
-        description="Like muse --yolo: nothing asks for approval in any thread, new threads run without sandbox confinement, and workspaces are trusted. The running Muse hosts restart, interrupting their turns, and threads already open keep the sandbox posture they started with. This stays on until you switch it off."
+        title={t("settings.confirmYolo.title")}
+        description={t("settings.confirmYolo.description")}
       >
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setConfirmYolo(false)}>
-            Keep asking
+            {t("settings.keepAsking")}
           </Button>
           <Button
             variant="danger"
@@ -730,7 +734,7 @@ export function SettingsPage() {
               void controller.setYoloEnabled(true);
             }}
           >
-            Turn on YOLO
+            {t("settings.confirmYolo.confirm")}
           </Button>
         </div>
       </Modal>
@@ -738,12 +742,12 @@ export function SettingsPage() {
       <Modal
         open={confirmSandbox}
         onOpenChange={setConfirmSandbox}
-        title="Disable Muse's sandbox?"
-        description="New threads' shells will run without filesystem or network confinement, and the running Muse hosts restart, interrupting their turns. Threads already open keep their current confinement. Only do this in a disposable environment."
+        title={t("settings.confirmSandbox.title")}
+        description={t("settings.confirmSandbox.description")}
       >
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setConfirmSandbox(false)}>
-            Keep the sandbox
+            {t("settings.confirmSandbox.keep")}
           </Button>
           <Button
             variant="danger"
@@ -752,7 +756,7 @@ export function SettingsPage() {
               void controller.setSandboxDisabled(true);
             }}
           >
-            Disable sandboxing
+            {t("settings.sandbox.label")}
           </Button>
         </div>
       </Modal>

@@ -2,6 +2,7 @@ import { ArrowElbowDownLeftIcon, ArrowsInIcon, BookOpenIcon, BrainIcon, ChatCirc
 import { useEffect, type ReactNode } from "react";
 import type { SlashAction, SlashCommand } from "../../model/slash.js";
 import { Spinner, cn } from "../ui/primitives.js";
+import { t } from "../../i18n/index.js";
 
 /** What the menu above the composer shows while a message starts with a slash. */
 export type SlashMenuState =
@@ -24,7 +25,11 @@ const ACTION_ICONS: Record<SlashAction, ReactNode> = {
 };
 
 /** Where a skill comes from, for the ones not built into Muse. */
-const SCOPE_LABELS: Record<string, string> = { user: "Personal", project: "Project", plugin: "Plugin" };
+const SCOPE_LABELS: Record<string, string> = {
+  get user() { return t("slashMenu.scope.user"); },
+  get project() { return t("slashMenu.scope.project"); },
+  get plugin() { return t("slashMenu.scope.plugin"); },
+};
 
 export function slashOptionId(menuId: string, index: number): string {
   return `${menuId}-option-${index}`;
@@ -58,7 +63,7 @@ export function SlashMenu(props: {
     <div
       id={props.id}
       role="listbox"
-      aria-label="Commands and skills"
+      aria-label={t("slashMenu.listLabel")}
       onMouseDown={(event) => event.preventDefault()}
       className={cn(
         "absolute inset-x-0 z-[var(--z-dropdown)] flex max-h-[min(380px,48vh)] flex-col overflow-hidden rounded-xl bg-raised text-fg shadow-pop",
@@ -75,7 +80,7 @@ export function SlashMenu(props: {
                 <div key={`${item.kind}:${item.name}`} role="presentation">
                   {heading ? (
                     <div role="presentation" className="px-2 pt-1.5 pb-1 text-xs font-medium text-subtle">
-                      {item.kind === "action" ? "Commands" : "Skills"}
+                      {item.kind === "action" ? t("slashMenu.commands") : t("slashMenu.skills")}
                     </div>
                   ) : null}
                   <div
@@ -104,12 +109,12 @@ export function SlashMenu(props: {
         {state.kind === "list" && state.loading ? (
           <div role="presentation" className="flex items-center gap-2 px-2 py-2 text-xs text-muted">
             <Spinner size={12} />
-            Loading skills
+            {t("slashMenu.loadingSkills")}
           </div>
         ) : null}
         {state.kind === "list" && !state.loading && state.error ? (
           <p role="presentation" className="px-2 py-1.5 text-xs text-muted [overflow-wrap:anywhere]">
-            Skills did not load: {state.error}
+            {t("slashMenu.loadError", { error: state.error })}
           </p>
         ) : null}
         {state.kind === "unknown" ? (
@@ -123,29 +128,27 @@ export function SlashMenu(props: {
             <span className="flex size-4 shrink-0 items-center justify-center text-muted">
               <ArrowElbowDownLeftIcon size={14} />
             </span>
-            <span className="min-w-0 flex-1 truncate">
-              No command named <span className="font-medium">/{state.name}</span>
-            </span>
-            <span className="shrink-0 text-xs text-muted">Send as a prompt</span>
+            <span className="min-w-0 flex-1 truncate">{t("slashMenu.noCommand", { command: `/${state.name}` })}</span>
+            <span className="shrink-0 text-xs text-muted">{t("slashMenu.sendAsPrompt")}</span>
           </div>
         ) : null}
         {state.kind === "loading" ? (
           <div id={slashOptionId(props.id, 0)} role="option" aria-selected aria-disabled className={cn(ROW, "text-muted")}>
             <Spinner size={12} />
-            Loading skills
+            {t("slashMenu.loadingSkills")}
           </div>
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-3 border-t border-line px-3 py-1.5 text-2xs text-subtle">
         {state.kind === "list" ? (
           <>
-            <span>Enter to run</span>
-            <span>Tab to fill in</span>
+            <span>{t("slashMenu.enterToRun")}</span>
+            <span>{t("slashMenu.tabToFill")}</span>
           </>
         ) : state.kind === "unknown" ? (
-          <span>Enter to send as a prompt</span>
+          <span>{t("slashMenu.enterToSendAsPrompt")}</span>
         ) : null}
-        <span>Esc to close</span>
+        <span>{t("slashMenu.escToClose")}</span>
       </div>
     </div>
   );

@@ -5,6 +5,7 @@ import { useImeGuard } from "../../app/ime.js";
 import { SettingsPage, UsagePage } from "../../app/lazy.js";
 import { postToHost } from "../../app/host.js";
 import { inFolder, usePanel } from "../../app/panel.js";
+import { t } from "../../i18n/index.js";
 import { basename, relativeTime } from "../../model/format.js";
 import { STATUS_LABEL, threadStatus, type ThreadStatus } from "../../model/status.js";
 import type { SessionSummary } from "../../types.js";
@@ -212,7 +213,7 @@ function PanelHeader(props: { tabs: PanelTabs; onHistory: () => void }) {
       <div
         ref={listRef}
         role="tablist"
-        aria-label="Open threads"
+        aria-label={t("panel.openThreads")}
         onKeyDown={onTabsKey}
         className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
@@ -233,24 +234,24 @@ function PanelHeader(props: { tabs: PanelTabs; onHistory: () => void }) {
             tabIndex={0}
             className="flex h-7 shrink-0 items-center rounded-md bg-active px-2 text-xs font-medium text-fg"
           >
-            New thread
+            {t("panel.newThread")}
           </span>
         ) : null}
       </div>
-      <Tip label="New thread">
-        <IconButton size="xs" label="New thread" onClick={() => controller.newThread(panel?.cwd ?? null)}>
+      <Tip label={t("panel.newThread")}>
+        <IconButton size="xs" label={t("panel.newThread")} onClick={() => controller.newThread(panel?.cwd ?? null)}>
           <PlusIcon size={14} />
         </IconButton>
       </Tip>
-      <Tip label="History">
-        <IconButton size="xs" label="History" onClick={props.onHistory}>
+      <Tip label={t("panel.history")}>
+        <IconButton size="xs" label={t("panel.history")} onClick={props.onHistory}>
           <ClockCounterClockwiseIcon size={14} />
         </IconButton>
       </Tip>
       <Menu>
-        <Tip label="More">
+        <Tip label={t("panel.more")}>
           <MenuTrigger asChild>
-            <IconButton size="xs" label="More actions">
+            <IconButton size="xs" label={t("panel.moreActions")}>
               <DotsThreeIcon size={15} />
             </IconButton>
           </MenuTrigger>
@@ -259,22 +260,22 @@ function PanelHeader(props: { tabs: PanelTabs; onHistory: () => void }) {
           {active ? (
             <>
               <MenuItem icon={<PencilSimpleIcon size={14} />} onSelect={() => setRenaming(active)}>
-                Rename thread
+                {t("panel.renameThread")}
               </MenuItem>
               <MenuItem icon={<ArrowsInIcon size={14} />} onSelect={() => void controller.compact(active.sessionId)}>
-                Compact context
+                {t("panel.compactContext")}
               </MenuItem>
               <MenuItem icon={<ArchiveIcon size={14} />} onSelect={() => void controller.archive(active.sessionId)}>
-                Archive thread
+                {t("panel.archiveThread")}
               </MenuItem>
               <MenuSeparator />
             </>
           ) : null}
           <MenuItem icon={<ChartBarIcon size={14} />} onSelect={() => controller.navigate({ kind: "usage" })}>
-            Usage and cost
+            {t("panel.usageCost")}
           </MenuItem>
           <MenuItem icon={<GearSixIcon size={14} />} onSelect={() => controller.navigate({ kind: "settings" })}>
-            Settings
+            {t("panel.settings")}
           </MenuItem>
         </MenuContent>
       </Menu>
@@ -301,7 +302,7 @@ function RenameDialog(props: { session: SessionSummary | null; onClose: () => vo
     props.onClose();
   };
   return (
-    <Modal open={session !== null} onOpenChange={(open) => (open ? undefined : props.onClose())} title="Rename thread" className="top-[12vh] w-[min(420px,calc(100%-24px))]">
+    <Modal open={session !== null} onOpenChange={(open) => (open ? undefined : props.onClose())} title={t("panel.renameThread")} className="top-[12vh] w-[min(420px,calc(100%-24px))]">
       <form
         className="mt-3 flex flex-col gap-3"
         onSubmit={(event) => {
@@ -311,7 +312,7 @@ function RenameDialog(props: { session: SessionSummary | null; onClose: () => vo
       >
         <input
           autoFocus
-          aria-label="Thread title"
+          aria-label={t("panel.threadTitle")}
           value={title}
           onChange={(event) => setTitle(event.currentTarget.value)}
           onFocus={(event) => event.currentTarget.select()}
@@ -319,10 +320,10 @@ function RenameDialog(props: { session: SessionSummary | null; onClose: () => vo
         />
         <div className="flex justify-end gap-2">
           <Button size="sm" variant="ghost" onClick={props.onClose}>
-            Cancel
+            {t("panel.cancel")}
           </Button>
           <Button size="sm" variant="accent" type="submit">
-            Rename
+            {t("panel.rename")}
           </Button>
         </div>
       </form>
@@ -362,7 +363,7 @@ function Tab(props: { session: SessionSummary; status: ThreadStatus; active: boo
       </button>
       <button
         type="button"
-        aria-label={`Close ${session.title}`}
+        aria-label={t("panel.closeThread", { title: session.title })}
         onClick={props.onClose}
         className={cn(
           "mx-0.5 flex size-5 shrink-0 items-center justify-center rounded text-subtle hover:bg-hover hover:text-fg focus-visible:opacity-100",
@@ -393,13 +394,13 @@ function NoFolder() {
     <div className="flex flex-1 flex-col items-start gap-3 px-4 pt-6">
       <div className="flex items-center gap-2">
         <Logo size={20} />
-        <h1 className="text-sm font-semibold text-fg">Open a folder to start</h1>
+        <h1 className="text-sm font-semibold text-fg">{t("panel.openFolderTitle")}</h1>
       </div>
       <p className="text-xs text-pretty text-muted">
-        Helicon works on the folder you have open: its threads show up here as tabs, and new threads start in it.
+        {t("panel.openFolderBody")}
       </p>
       <Button size="sm" variant="accent" onClick={() => postToHost({ type: "helicon-command", command: "openFolder" })}>
-        Open Folder
+        {t("panel.openFolder")}
       </Button>
     </div>
   );
@@ -429,24 +430,24 @@ function PanelNew(props: { cwd: string | null; onHistory: () => void }) {
   }, [props.cwd, project, controller]);
 
   if (!project) {
-    return <div className="flex flex-1 items-center justify-center p-6 text-center text-xs text-muted">Opening {props.cwd ? basename(props.cwd) : "your folder"}…</div>;
+    return <div className="flex flex-1 items-center justify-center p-6 text-center text-xs text-muted">{props.cwd ? t("panel.openingFolderNamed", { name: basename(props.cwd) }) : t("panel.openingYourFolder")}</div>;
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-6 pb-4">
         <div className="flex items-center gap-2">
           <Logo size={20} />
-          <h1 className="text-sm font-semibold text-fg">New thread</h1>
+          <h1 className="text-sm font-semibold text-fg">{t("panel.newThread")}</h1>
         </div>
         <p className="mt-1.5 truncate text-xs text-muted" title={project.cwd}>
-          in {project.displayName}
+          {t("panel.inProject", { name: project.displayName })}
         </p>
         {recent.length > 0 ? (
-          <section className="mt-6" aria-label="Recent threads">
+          <section className="mt-6" aria-label={t("panel.recentThreads")}>
             <div className="flex items-center justify-between px-1">
-              <h2 className="text-2xs font-medium text-subtle">Recent</h2>
+              <h2 className="text-2xs font-medium text-subtle">{t("panel.recent")}</h2>
               <button type="button" onClick={props.onHistory} className="text-2xs text-subtle hover:text-fg">
-                View all
+                {t("panel.viewAll")}
               </button>
             </div>
             <ul className="mt-1 flex flex-col">
@@ -459,7 +460,7 @@ function PanelNew(props: { cwd: string | null; onHistory: () => void }) {
           </section>
         ) : (
           <p className="mt-6 text-xs text-pretty text-muted">
-            Ask Muse Code to change, fix or explain something in this folder. Past threads show up here and under History.
+            {t("panel.newThreadHint")}
           </p>
         )}
       </div>
@@ -498,11 +499,11 @@ function dateGroup(iso: string, now: number): string {
   const startOfToday = new Date(now);
   startOfToday.setHours(0, 0, 0, 0);
   const at = new Date(iso).getTime();
-  if (at >= startOfToday.getTime()) return "Today";
-  if (at >= startOfToday.getTime() - DAY) return "Yesterday";
-  if (at >= startOfToday.getTime() - 7 * DAY) return "Previous 7 days";
-  if (at >= startOfToday.getTime() - 30 * DAY) return "Previous 30 days";
-  return "Older";
+  if (at >= startOfToday.getTime()) return t("panel.today");
+  if (at >= startOfToday.getTime() - DAY) return t("panel.yesterday");
+  if (at >= startOfToday.getTime() - 7 * DAY) return t("panel.prev7Days");
+  if (at >= startOfToday.getTime() - 30 * DAY) return t("panel.prev30Days");
+  return t("panel.older");
 }
 
 /** Every thread in the folder, searchable by title and grouped by when it last moved. */
@@ -541,8 +542,8 @@ function HistorySheet(props: { cwd: string | null; open: boolean; onOpenChange: 
         props.onOpenChange(next);
         if (!next) setQuery("");
       }}
-      title="History"
-      description={props.cwd ? `Threads in ${basename(props.cwd)}` : undefined}
+      title={t("panel.history")}
+      description={props.cwd ? t("panel.historyDescription", { name: basename(props.cwd) }) : undefined}
       className="w-full!"
     >
       <label className="flex h-8 items-center gap-2 rounded-md bg-sunken px-2 text-xs text-muted focus-within:shadow-[0_0_0_1.5px_var(--accent)]">
@@ -563,13 +564,13 @@ function HistorySheet(props: { cwd: string | null; open: boolean; onOpenChange: 
               open(first.sessionId);
             }
           }}
-          placeholder="Search threads"
-          aria-label="Search threads"
+          placeholder={t("panel.searchThreads")}
+          aria-label={t("panel.searchThreads")}
           className="min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:text-subtle"
         />
       </label>
       {groups.length === 0 ? (
-        <p className="mt-6 text-center text-xs text-muted">{all.length === 0 ? "No threads in this folder yet." : "No threads match."}</p>
+        <p className="mt-6 text-center text-xs text-muted">{all.length === 0 ? t("panel.noThreadsYet") : t("panel.noThreadsMatch")}</p>
       ) : (
         groups.map((group) => (
           <section key={group.label} className="mt-4" aria-label={group.label}>

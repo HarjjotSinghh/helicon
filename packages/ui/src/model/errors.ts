@@ -10,6 +10,8 @@ export type StuckKind = "image" | "reasoning";
  */
 export type StuckRemedy = "compact" | "fresh" | "none";
 
+import { t, type MsgKey } from "../i18n/index.js";
+
 export interface StuckThread {
   kind: StuckKind;
   remedy: StuckRemedy;
@@ -17,21 +19,19 @@ export interface StuckThread {
   message: string;
 }
 
-const PATTERNS: { kind: StuckKind; remedy: StuckRemedy; test: RegExp; message: string }[] = [
+const PATTERNS: { kind: StuckKind; remedy: StuckRemedy; test: RegExp; messageKey: MsgKey }[] = [
   {
     kind: "image",
     remedy: "compact",
     test: /invalid image data at input\[|payload could not be decoded/i,
-    message:
-      "An image earlier in this thread is unreadable to the model. Every turn sends the whole thread, so the next one fails the same way. Compacting summarizes what happened and leaves the image behind.",
+    messageKey: "errors.stuckImage",
   },
   {
     // Compacting keeps the recent turns as they are, reasoning included, so it does not clear this one.
     kind: "reasoning",
     remedy: "fresh",
     test: /provider-private history is incompatible|reasoning replay .* has no provider attribution/i,
-    message:
-      "This thread's stored reasoning belongs to the provider it ran on before, and cannot be replayed after the switch. Compacting will not clear it, because the recent turns are kept as they are. A new thread starts without that history.",
+    messageKey: "errors.stuckReasoning",
   },
 ];
 
@@ -58,11 +58,10 @@ export function stuckThread(
     return {
       kind: "image",
       remedy: "none",
-      message:
-        "The model could not read one of this thread's images. Most likely the one sent with this message: try it again as a PNG or JPEG. If it opens fine elsewhere, an older image in the thread is the unreadable one, and compacting leaves that behind.",
+      message: t("errors.stuckOwnImage"),
     };
   }
-  return { kind: found.kind, remedy: found.remedy, message: found.message };
+  return { kind: found.kind, remedy: found.remedy, message: t(found.messageKey) };
 }
 
 /**

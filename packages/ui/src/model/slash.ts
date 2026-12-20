@@ -1,4 +1,5 @@
 import type { ApprovalMode, ModelOption, ReasoningEffort, SkillEntry } from "../types.js";
+import { t, type MsgKey } from "../i18n/index.js";
 
 /** What a built-in command does; skills are the other kind of command. */
 export type SlashAction = "compact" | "model" | "effort" | "permissions" | "fork" | "side" | "new" | "resume" | "init" | "skill" | "goal";
@@ -22,14 +23,16 @@ export interface SlashCommand {
 function builtin(
   name: string,
   action: SlashAction,
-  description: string,
+  descriptionKey: MsgKey,
   options: { aliases?: string[]; hint?: string; needsThread?: boolean; runsBare?: boolean } = {},
 ): SlashCommand {
   return {
     name,
     aliases: options.aliases ?? [],
     hint: options.hint ?? null,
-    description,
+    get description() {
+      return t(descriptionKey);
+    },
     kind: "action",
     action,
     skill: null,
@@ -40,20 +43,20 @@ function builtin(
 
 /** The Muse terminal commands that map onto the session protocol, in its wording where it has one. */
 export const BUILTIN_COMMANDS: readonly SlashCommand[] = [
-  builtin("compact", "compact", "Summarize the conversation to free up context", { needsThread: true }),
-  builtin("model", "model", "Choose the model", { aliases: ["models"], hint: "[model]" }),
-  builtin("effort", "effort", "Set how long the model thinks: off, low, medium, high, xhigh, max or auto", { hint: "[level]" }),
-  builtin("permissions", "permissions", "Choose what Muse can do without asking: ask, unlisted, deny or full", { hint: "[mode]" }),
-  builtin("fork", "fork", "Branch this thread into a new one", { needsThread: true }),
-  builtin("side", "side", "Open a side chat next to this thread, without adding to it", { hint: "[message]", needsThread: true }),
-  builtin("new", "new", "Start a new thread in this project", { aliases: ["clear"] }),
-  builtin("resume", "resume", "Open an earlier thread"),
-  builtin("init", "init", "Explore the workspace and create or improve AGENTS.md"),
-  builtin("goal", "goal", "Set a goal Muse keeps working toward across turns, or pause, resume or clear it", {
+  builtin("compact", "compact", "slash.compact", { needsThread: true }),
+  builtin("model", "model", "slash.model", { aliases: ["models"], hint: "[model]" }),
+  builtin("effort", "effort", "slash.effort", { hint: "[level]" }),
+  builtin("permissions", "permissions", "slash.permissions", { hint: "[mode]" }),
+  builtin("fork", "fork", "slash.fork", { needsThread: true }),
+  builtin("side", "side", "slash.side", { hint: "[message]", needsThread: true }),
+  builtin("new", "new", "slash.new", { aliases: ["clear"] }),
+  builtin("resume", "resume", "slash.resume"),
+  builtin("init", "init", "slash.init"),
+  builtin("goal", "goal", "slash.goal", {
     hint: "<objective> | pause | resume | clear",
     runsBare: false,
   }),
-  builtin("skill", "skill", "Run a skill by name", { hint: "<skill> [request]", runsBare: false }),
+  builtin("skill", "skill", "slash.skill", { hint: "<skill> [request]", runsBare: false }),
 ];
 
 /** Sent for `/init`; the terminal UI's own prompt is not published, so this asks for the same outcome. */

@@ -50,6 +50,8 @@ export class Store<T> {
 
 export type GroupBy = "project" | "status";
 export type ThemePref = "system" | "light" | "dark";
+/** Interface language; the catalogues themselves live in `i18n/`. */
+export type LanguagePref = "en" | "zh-CN";
 /** Syntax colours for code blocks, independent of the app's own light or dark theme. */
 export const CODE_THEMES = ["helicon", "ayu", "github", "vercel", "cursor", "catppuccin"] as const;
 export type CodeTheme = (typeof CODE_THEMES)[number];
@@ -62,6 +64,7 @@ export const ZOOM_MAX = ZOOM_STEPS[ZOOM_STEPS.length - 1];
 export interface Prefs {
   groupBy: GroupBy;
   theme: ThemePref;
+  language: LanguagePref;
   codeTheme: CodeTheme;
   sidebarWidth: number;
   sidebarCollapsed: boolean;
@@ -152,6 +155,7 @@ export function defaultPrefs(now = new Date().toISOString()): Prefs {
   return {
     groupBy: "project",
     theme: "system",
+    language: "en",
     codeTheme: "helicon",
     sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
     sidebarCollapsed: false,
@@ -374,6 +378,7 @@ export function revivePrefs(raw: unknown, fallback: Prefs): Prefs {
   return {
     groupBy: pick("groupBy", (v) => v === "project" || v === "status"),
     theme: pick("theme", (v) => v === "system" || v === "light" || v === "dark"),
+    language: pick("language", (v) => v === "en" || v === "zh-CN"),
     sidebarWidth: pick("sidebarWidth", (v) => typeof v === "number" && v >= SIDEBAR_WIDTH_MIN && v <= SIDEBAR_WIDTH_MAX),
     sidebarCollapsed: pick("sidebarCollapsed", (v) => typeof v === "boolean"),
     collapsedProjects: pick("collapsedProjects", (v) => Array.isArray(v) && v.every((x) => typeof x === "string")),

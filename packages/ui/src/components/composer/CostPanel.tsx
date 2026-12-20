@@ -4,6 +4,7 @@ import { formatTokens, modelDisplayName } from "../../model/format.js";
 import { formatCost } from "../../model/pricing.js";
 import { sessionUsage } from "../../model/usage.js";
 import { Tip, FLOATING } from "../ui/overlays.js";
+import { t } from "../../i18n/index.js";
 
 /** What this thread would have cost on API billing, beside the context meter. */
 export function CostMeter(props: { sessionId: string }) {
@@ -20,11 +21,11 @@ export function CostMeter(props: { sessionId: string }) {
   }
   return (
     <Popover.Root>
-      <Tip label="What this thread would cost at API rates">
+      <Tip label={t("costPanel.tip")}>
         <Popover.Trigger asChild>
           <button
             type="button"
-            aria-label={`Thread cost ${formatCost(total.cost, total.currency ?? undefined)}`}
+            aria-label={t("costPanel.threadCost", { cost: formatCost(total.cost, total.currency ?? undefined) })}
             className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-1.5 text-2xs text-subtle tabular-nums transition-colors hover:bg-hover hover:text-fg data-[state=open]:bg-hover data-[state=open]:text-fg"
           >
             {formatCost(total.cost, total.currency ?? undefined)}
@@ -65,21 +66,21 @@ function CostPanel(props: { sessionId: string }) {
     <div className="flex flex-col gap-3 p-3.5">
       <div>
         <p className="text-sm font-semibold text-fg">
-          {formatCost(usage.cost ?? 0, currency)} <span className="font-normal text-subtle">at API rates</span>
+          {formatCost(usage.cost ?? 0, currency)} <span className="font-normal text-subtle">{t("costPanel.atApiRates")}</span>
         </p>
         <p className="mt-0.5 text-xs text-muted">
           {usage.costComplete
-            ? "What these tokens would have cost billed per token, not what you were charged."
-            : "Part of this thread ran on a model with no published price, so the total is a floor."}
+            ? t("costPanel.explainerComplete")
+            : t("costPanel.explainerIncomplete")}
         </p>
       </div>
 
       <dl className="flex flex-col gap-1 text-xs">
-        <Row label="Input" tokens={fresh} />
-        <Row label="Cached input" tokens={cached} />
-        <Row label="Output" tokens={usage.outputTokens} />
-        {usage.reasoningTokens > 0 ? <Row label="of that, reasoning" tokens={usage.reasoningTokens} muted /> : null}
-        <Row label="Model calls" tokens={usage.calls} raw />
+        <Row label={t("costPanel.input")} tokens={fresh} />
+        <Row label={t("costPanel.cachedInput")} tokens={cached} />
+        <Row label={t("costPanel.output")} tokens={usage.outputTokens} />
+        {usage.reasoningTokens > 0 ? <Row label={t("costPanel.reasoningOfThat")} tokens={usage.reasoningTokens} muted /> : null}
+        <Row label={t("costPanel.modelCalls")} tokens={usage.calls} raw />
       </dl>
 
       {usage.models.length > 0 ? (
@@ -98,8 +99,8 @@ function CostPanel(props: { sessionId: string }) {
                   </p>
                   <p className="text-2xs text-subtle tabular-nums">
                     {price
-                      ? `${formatCost(price.input, currency)}/M in · ${formatCost(price.cached, currency)}/M cached · ${formatCost(price.output, currency)}/M out`
-                      : "no published price"}
+                      ? t("costPanel.priceLine", { input: formatCost(price.input, currency), cached: formatCost(price.cached, currency), output: formatCost(price.output, currency) })
+                      : t("costPanel.noPublishedPrice")}
                   </p>
                 </div>
                 <span className="shrink-0 tabular-nums text-muted">{model.cost === null ? "—" : formatCost(model.cost, currency)}</span>

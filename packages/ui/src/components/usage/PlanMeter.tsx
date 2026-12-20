@@ -5,6 +5,7 @@ import { relativeTime } from "../../model/format.js";
 import { planView, type PlanTone, type PlanView } from "../../model/plan.js";
 import { Tip } from "../ui/overlays.js";
 import { cn } from "../ui/primitives.js";
+import { t } from "../../i18n/index.js";
 
 const FILL: Record<PlanTone, string> = {
   ok: "bg-accent",
@@ -38,17 +39,15 @@ export function PlanMeter() {
   }, [controller]);
   if (!view) {
     return (
-      <section aria-label="Plan usage" className="rounded-2xl bg-raised px-4 py-3.5 shadow-card">
+      <section aria-label={t("planMeter.title")} className="rounded-2xl bg-raised px-4 py-3.5 shadow-card">
         <div className="flex items-center gap-2 text-sm font-medium text-fg">
-          <GaugeIcon size={15} className="text-subtle" /> Plan usage
+          <GaugeIcon size={15} className="text-subtle" /> {t("planMeter.title")}
         </div>
-        <p className="mt-1 text-xs text-pretty text-muted">
-          Muse reports your plan's allowance with each model call. Send a prompt in any thread and it shows up here.
-        </p>
+        <p className="mt-1 text-xs text-pretty text-muted">{t("planMeter.empty")}</p>
       </section>
     );
   }
-  return <MeterCard view={view} title="Plan usage" now={now} />;
+  return <MeterCard view={view} title={t("planMeter.title")} now={now} />;
 }
 
 /** The loaded-state meter card: a tier chip, the rolling window and weekly rows, and when Muse last reported them. */
@@ -69,12 +68,12 @@ function MeterCard(props: { view: PlanView; title: string; now: number }) {
             <div className="flex items-baseline gap-2 text-xs">
               <span className="text-muted">{row.label}</span>
               <span className="flex-1" />
-              <span className={cn("font-medium tabular-nums", TEXT[row.tone])}>{row.used} used</span>
-              <span className="shrink-0 text-2xs text-subtle">{view.age === "just now" ? "just now" : `${view.age} ago`}</span>
+              <span className={cn("font-medium tabular-nums", TEXT[row.tone])}>{t("planMeter.used", { used: row.used })}</span>
+              <span className="shrink-0 text-2xs text-subtle">{view.age === "just now" ? t("planMeter.justNow") : t("planMeter.ago", { age: view.age })}</span>
             </div>
             <div
               role="progressbar"
-              aria-label={`${row.label} used`}
+              aria-label={t("planMeter.rowUsed", { label: row.label })}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={row.percent}
@@ -86,11 +85,7 @@ function MeterCard(props: { view: PlanView; title: string; now: number }) {
           </div>
         ))}
       </div>
-      <p className="mt-2.5 text-2xs leading-4 text-pretty text-subtle">
-        These come from Muse with each model call, so they only move when you send a prompt from a thread here. Work
-        done in the terminal counts against your plan without showing up in this card. Muse sends whole percentages,
-        and Meta's usage dashboard can read higher than this.
-      </p>
+      <p className="mt-2.5 text-2xs leading-4 text-pretty text-subtle">{t("planMeter.note")}</p>
     </section>
   );
 }
@@ -123,7 +118,7 @@ export function AccountMeters() {
  */
 function updatedLabel(view: PlanView, now: number): string {
   const age = relativeTime(new Date(view.observedAtMs).toISOString(), now);
-  return age === "now" ? "Muse reported this just now" : `Muse reported this ${age} ago`;
+  return age === "now" ? t("planMeter.reportedJustNow") : t("planMeter.reportedAgo", { age });
 }
 
 /** The rolling window's percentage, small enough for the sidebar footer; it opens the usage page. */
@@ -134,12 +129,12 @@ export function PlanPill() {
   if (!view || !first) {
     return null;
   }
-  const label = view.rows.map((row) => `${row.label}: ${row.used} used, ${row.resets.toLowerCase()}`).join(". ");
+  const label = view.rows.map((row) => t("planMeter.pillRow", { label: row.label, used: row.used, resets: row.resets.toLowerCase() })).join(". ");
   return (
     <Tip label={label} side="top">
       <button
         type="button"
-        aria-label={`Plan usage. ${label}`}
+        aria-label={t("planMeter.pillLabel", { label })}
         onClick={() => controller.navigate({ kind: "usage" })}
         className={cn(
           "inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-2xs font-medium tabular-nums transition-colors duration-100 hover:bg-hover",

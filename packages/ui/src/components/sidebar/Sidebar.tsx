@@ -24,6 +24,7 @@ import type { ProjectView, SessionSummary } from "../../types.js";
 import { Menu, MenuCheck, MenuContent, MenuItem, MenuOption, MenuRadioGroup, MenuSeparator, MenuTrigger, Tip } from "../ui/overlays.js";
 import { IconButton, Logo, MOD, NEW_THREAD_KEYS, Shortcut, Spinner, cn, isMac } from "../ui/primitives.js";
 import { StatusGlyph } from "../ui/StatusGlyph.js";
+import { t } from "../../i18n/index.js";
 
 const PROJECT_PREVIEW = 6;
 const STATUS_PREVIEW = 30;
@@ -55,7 +56,7 @@ export function Sidebar() {
   const newThreadRef = useRef<HTMLButtonElement>(null);
   return (
     <aside
-      aria-label="Sidebar"
+      aria-label={t("sidebar.sidebar")}
       className="@container relative flex h-full shrink-0 flex-col border-r border-line bg-sidebar"
       style={{ width }}
     >
@@ -88,8 +89,8 @@ function SidebarTop(props: { newThreadRef: Ref<HTMLButtonElement> }) {
         <Logo size={20} />
         <span className="text-[14px] font-semibold tracking-[-0.01em] text-fg">Helicon</span>
         <span className="flex-1" />
-        <Tip label="Hide sidebar" shortcut={[MOD, "B"]}>
-          <IconButton label="Hide sidebar" onClick={() => controller.toggleSidebar()}>
+        <Tip label={t("sidebar.hideSidebar")} shortcut={[MOD, "B"]}>
+          <IconButton label={t("sidebar.hideSidebar")} onClick={() => controller.toggleSidebar()}>
             <SidebarSimpleIcon size={16} />
           </IconButton>
         </Tip>
@@ -97,12 +98,12 @@ function SidebarTop(props: { newThreadRef: Ref<HTMLButtonElement> }) {
       <NavRow
         buttonRef={props.newThreadRef}
         icon={<NotePencilIcon size={15} />}
-        label="New thread"
+        label={t("sidebar.newThread")}
         keys={NEW_THREAD_KEYS}
         active={routeKind === "new"}
         onClick={() => controller.newThread()}
       />
-      <NavRow icon={<MagnifyingGlassIcon size={15} />} label="Search" keys={[MOD, "K"]} onClick={() => controller.setPaletteOpen(true)} />
+      <NavRow icon={<MagnifyingGlassIcon size={15} />} label={t("sidebar.search")} keys={[MOD, "K"]} onClick={() => controller.setPaletteOpen(true)} />
     </div>
   );
 }
@@ -187,17 +188,17 @@ function ThreadList() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-7 items-center justify-between pr-2 pl-3.5">
-        <h2 className="text-xs font-medium text-subtle">{groupBy === "project" ? "Projects" : "By status"}</h2>
+        <h2 className="text-xs font-medium text-subtle">{groupBy === "project" ? t("sidebar.projects") : t("sidebar.byStatus")}</h2>
         <div className="flex items-center gap-0.5">
           <GroupByMenu />
-          <Tip label="Add project">
-            <IconButton size="xs" label="Add project" onClick={() => controller.setAddProjectOpen(true)}>
+          <Tip label={t("sidebar.addProject")}>
+            <IconButton size="xs" label={t("sidebar.addProject")} onClick={() => controller.setAddProjectOpen(true)}>
               <FolderPlusIcon size={14} />
             </IconButton>
           </Tip>
         </div>
       </div>
-      <nav aria-label="Threads" className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-6">
+      <nav aria-label={t("sidebar.threads")} className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-6">
         {!loaded ? (
           <SidebarSkeleton />
         ) : projects.length === 0 ? (
@@ -361,21 +362,21 @@ const ProjectSection = memo(function ProjectSection(props: {
           {project.pinned ? (
             <>
               <PushPinIcon size={11} className="shrink-0 text-subtle" aria-hidden="true" />
-              <span className="sr-only">, pinned</span>
+              <span className="sr-only">{t("sidebar.pinnedSuffix")}</span>
             </>
           ) : null}
           {props.collapsed && props.group.attention > 0 ? (
-            <span className="mr-1 ml-auto size-1.5 shrink-0 rounded-full bg-warn" aria-label={`${props.group.attention} need you`} />
+            <span className="mr-1 ml-auto size-1.5 shrink-0 rounded-full bg-warn" aria-label={t("sidebar.needYou", { count: props.group.attention })} />
           ) : props.collapsed && props.group.running > 0 ? (
-            <Spinner size={10} className="mr-1 ml-auto text-accent-text" label="Working" />
+            <Spinner size={10} className="mr-1 ml-auto text-accent-text" label={t("sidebar.working")} />
           ) : null}
         </button>
         <div
           data-no-reorder
           className="flex shrink-0 items-center opacity-0 transition-opacity duration-100 group-hover/project:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100"
         >
-          <Tip label={`New thread in ${project.displayName}`}>
-            <IconButton size="xs" label={`New thread in ${project.displayName}`} onClick={() => controller.newThread(project.cwd)}>
+          <Tip label={t("sidebar.newThreadIn", { name: project.displayName })}>
+            <IconButton size="xs" label={t("sidebar.newThreadIn", { name: project.displayName })} onClick={() => controller.newThread(project.cwd)}>
               <NotePencilIcon size={13} />
             </IconButton>
           </Tip>
@@ -394,7 +395,7 @@ const ProjectSection = memo(function ProjectSection(props: {
                 onClick={() => controller.newThread(project.cwd)}
                 className="flex h-7 w-full items-center rounded-lg pl-[30px] text-left text-xs text-subtle hover:bg-hover hover:text-fg"
               >
-                Start the first thread
+                {t("sidebar.startFirstThread")}
               </button>
             </li>
           ) : null}
@@ -405,7 +406,7 @@ const ProjectSection = memo(function ProjectSection(props: {
                 onClick={() => setExpanded((v) => !v)}
                 className="flex h-7 w-full items-center rounded-lg pl-[30px] text-left text-xs text-subtle hover:bg-hover hover:text-fg"
               >
-                {expanded ? "Show fewer" : `Show ${entries.length - visible.length} more`}
+                {expanded ? t("sidebar.showFewer") : t("sidebar.showMore", { count: entries.length - visible.length })}
               </button>
             </li>
           ) : null}
@@ -444,7 +445,7 @@ function StatusSection(props: { label: string; entries: SidebarEntry[]; activeId
               onClick={() => setExpanded(true)}
               className="flex h-7 w-full items-center rounded-lg pl-[30px] text-left text-xs text-subtle hover:bg-hover hover:text-fg"
             >
-              Show {props.entries.length - limit} more
+              {t("sidebar.showMore", { count: props.entries.length - limit })}
             </button>
           </li>
         ) : null}
@@ -473,7 +474,7 @@ function SettledShelf(props: { shelfKey: string; entries: SidebarEntry[]; active
         onClick={() => controller.toggleShelf(props.shelfKey)}
         className="group/shelf flex h-7 w-full items-center gap-2 rounded-lg pr-2 pl-[30px] text-left text-xs text-subtle transition-colors duration-100 hover:text-fg"
       >
-        <span>Settled</span>
+        <span>{t("sidebar.settled")}</span>
         <span className="tabular-nums">{props.entries.length}</span>
         <span aria-hidden="true" className="h-px flex-1 bg-line" />
         <CaretRightIcon size={12} className={cn("shrink-0 transition-transform duration-150 ease-out", open && "rotate-90")} />
@@ -498,7 +499,7 @@ function SettledShelf(props: { shelfKey: string; entries: SidebarEntry[]; active
           onClick={() => setLimit((current) => current + SHELF_MORE)}
           className="flex h-7 w-full items-center rounded-lg pl-[30px] text-left text-xs text-subtle hover:bg-hover hover:text-fg"
         >
-          Show {Math.min(SHELF_MORE, props.entries.length - limit)} more
+          {t("sidebar.showMore", { count: Math.min(SHELF_MORE, props.entries.length - limit) })}
         </button>
       ) : null}
     </div>
@@ -516,7 +517,7 @@ function WorkingFor(props: { session: SessionSummary }) {
   const now = useNow(1000);
   return (
     <span className="text-accent-text">
-      Working
+      {t("sidebar.working")}
       {start ? <span className="ml-1">{formatElapsed(now - start)}</span> : null}
     </span>
   );
@@ -532,16 +533,16 @@ function RowStatus(props: { entry: SidebarEntry; now: number; settled?: boolean 
     case "running":
       return <WorkingFor session={session} />;
     case "approval":
-      return <span className="font-medium text-warn-text">Approval</span>;
+      return <span className="font-medium text-warn-text">{t("sidebar.approval")}</span>;
     case "input":
-      return <span className="font-medium text-status-input">Input</span>;
+      return <span className="font-medium text-status-input">{t("sidebar.input")}</span>;
     case "failed":
-      return <span className="font-medium text-danger-text">Failed</span>;
+      return <span className="font-medium text-danger-text">{t("sidebar.failed")}</span>;
     case "unread":
       return (
         <span className="flex items-center gap-1 font-medium text-ok-text">
           <CheckIcon size={11} aria-hidden="true" />
-          Done
+          {t("sidebar.done")}
         </span>
       );
     default:
@@ -571,10 +572,10 @@ function RowMeta(props: { session: SessionSummary; showProject?: boolean }) {
             "flex shrink-0 items-center gap-1 tabular-nums",
             tone === "active" ? "text-accent-text" : tone === "attention" ? "text-warn-text" : "text-subtle",
           )}
-          title={`Goal: ${goal.objective}`}
+          title={t("sidebar.goalTitle", { objective: goal.objective })}
         >
           <TargetIcon size={11} className="shrink-0" aria-hidden="true" />
-          <span className="sr-only">Goal </span>
+          <span className="sr-only">{t("sidebar.goalSr")}</span>
           {Math.round(Math.max(0, Math.min(100, goal.percentComplete)))}%
         </span>
       ) : null}
@@ -593,7 +594,7 @@ function AccountBadge({ accountId }: { accountId: string | null }) {
   if (!accountId || !account) return null;
   return (
     <span
-      title={`Account: ${account.name}`}
+      title={t("sidebar.accountTitle", { name: account.name })}
       className="max-w-[7rem] shrink-0 truncate rounded bg-active px-1 py-px text-2xs font-medium text-muted"
     >
       {account.name}
@@ -671,7 +672,7 @@ export const ThreadRow = memo(
                 )}
               >
                 {session.sandboxDisabled === true ? (
-                  <span title="Sandbox off" className="flex shrink-0 text-warn-text">
+                  <span title={t("sidebar.sandboxOff")} className="flex shrink-0 text-warn-text">
                     <ShieldSlashIcon size={12} aria-hidden="true" />
                   </span>
                 ) : null}
@@ -680,7 +681,7 @@ export const ThreadRow = memo(
                 {session.pinned ? <PushPinIcon size={11} className="shrink-0 text-subtle" aria-hidden="true" /> : null}
               </span>
               {props.settled ? null : <RowMeta session={session} showProject={props.showProject} />}
-              <span className="sr-only">{`, ${STATUS_LABEL[status]}${props.entry.nested ? ", side chat" : ""}${session.pinned ? ", pinned" : ""}${session.sandboxDisabled === true ? ", sandbox off" : ""}${session.accountId ? ", using a separate account" : ""}`}</span>
+              <span className="sr-only">{`, ${STATUS_LABEL[status]}${props.entry.nested ? t("sidebar.sideChatSuffix") : ""}${session.pinned ? t("sidebar.pinnedSuffix") : ""}${session.sandboxDisabled === true ? t("sidebar.sandboxOffSuffix") : ""}${session.accountId ? t("sidebar.separateAccountSuffix") : ""}`}</span>
             </button>
           )}
           {renaming ? null : (
@@ -694,14 +695,14 @@ export const ThreadRow = memo(
               </span>
               <div className="relative z-10 hidden items-center group-focus-within/row:flex group-hover/row:flex group-has-[[data-state=open]]/row:flex">
                 {props.settled ? (
-                  <Tip label="Un-settle">
-                    <IconButton size="xs" label="Un-settle thread" onClick={() => void controller.setSettled(session.sessionId, false)}>
+                  <Tip label={t("sidebar.unsettle")}>
+                    <IconButton size="xs" label={t("sidebar.unsettleThread")} onClick={() => void controller.setSettled(session.sessionId, false)}>
                       <ArrowUUpLeftIcon size={13} />
                     </IconButton>
                   </Tip>
                 ) : isLive(status) ? null : (
-                  <Tip label="Settle">
-                    <IconButton size="xs" label="Settle thread" onClick={() => void controller.setSettled(session.sessionId, true)}>
+                  <Tip label={t("sidebar.settle")}>
+                    <IconButton size="xs" label={t("sidebar.settleThread")} onClick={() => void controller.setSettled(session.sessionId, true)}>
                       <CheckIcon size={14} />
                     </IconButton>
                   </Tip>
@@ -739,7 +740,7 @@ function RenameField(props: { initial: string; onDone: (title: string | null) =>
     <input
       autoFocus
       defaultValue={props.initial}
-      aria-label="Thread title"
+      aria-label={t("sidebar.threadTitle")}
       onFocus={(e) => e.currentTarget.select()}
       onBlur={(e) => finish(e.currentTarget.value)}
       onCompositionStart={ime.onCompositionStart}
@@ -765,29 +766,29 @@ function ThreadMenu(props: { session: SessionSummary; onRename: () => void }) {
   return (
     <Menu>
       <MenuTrigger asChild>
-        <IconButton size="xs" label="Thread actions">
+        <IconButton size="xs" label={t("sidebar.threadActions")}>
           <DotsThreeIcon size={14} />
         </IconButton>
       </MenuTrigger>
       <MenuContent align="end">
         <MenuItem icon={<PencilSimpleIcon size={14} />} onSelect={props.onRename}>
-          Rename
+          {t("sidebar.rename")}
         </MenuItem>
         <MenuItem
           icon={props.session.pinned ? <PushPinSlashIcon size={14} /> : <PushPinIcon size={14} />}
           onSelect={() => void controller.toggleThreadPin(props.session.sessionId)}
         >
-          {props.session.pinned ? "Unpin" : "Pin to top"}
+          {props.session.pinned ? t("sidebar.unpin") : t("sidebar.pinToTop")}
         </MenuItem>
         <MenuItem icon={<CopyIcon size={14} />} onSelect={() => void copyText(props.session.sessionId)}>
-          Copy session ID
+          {t("sidebar.copySessionId")}
         </MenuItem>
         <MenuItem icon={<FolderOpenIcon size={14} />} onSelect={() => void controller.openFolder(props.session.cwd, "files")}>
           {revealLabel()}
         </MenuItem>
         <MenuSeparator />
         <MenuItem icon={<ArchiveIcon size={14} />} onSelect={() => void controller.archive(props.session.sessionId)}>
-          Archive thread
+          {t("sidebar.archiveThread")}
         </MenuItem>
       </MenuContent>
     </Menu>
@@ -796,9 +797,9 @@ function ThreadMenu(props: { session: SessionSummary; onRename: () => void }) {
 
 export function revealLabel(): string {
   if (isMac) {
-    return "Reveal in Finder";
+    return t("sidebar.revealInFinder");
   }
-  return typeof navigator !== "undefined" && /Win/.test(navigator.platform) ? "Open in File Explorer" : "Open folder";
+  return typeof navigator !== "undefined" && /Win/.test(navigator.platform) ? t("sidebar.openInFileExplorer") : t("sidebar.openFolder");
 }
 
 function ProjectMenu(props: { project: ProjectView }) {
@@ -807,36 +808,36 @@ function ProjectMenu(props: { project: ProjectView }) {
   return (
     <Menu>
       <MenuTrigger asChild>
-        <IconButton size="xs" label={`${project.displayName} actions`}>
+        <IconButton size="xs" label={t("sidebar.projectActions", { name: project.displayName })}>
           <DotsThreeIcon size={14} />
         </IconButton>
       </MenuTrigger>
       <MenuContent align="end">
         <MenuItem icon={<NotePencilIcon size={14} />} onSelect={() => controller.newThread(project.cwd)}>
-          New thread
+          {t("sidebar.newThread")}
         </MenuItem>
         <MenuItem
           icon={project.pinned ? <PushPinSlashIcon size={14} /> : <PushPinIcon size={14} />}
           onSelect={() => void controller.togglePin(project.cwd)}
         >
-          {project.pinned ? "Unpin" : "Pin to top"}
+          {project.pinned ? t("sidebar.unpin") : t("sidebar.pinToTop")}
         </MenuItem>
         <MenuSeparator />
         <MenuItem icon={<FolderOpenIcon size={14} />} onSelect={() => void controller.openFolder(project.cwd, "files")}>
           {revealLabel()}
         </MenuItem>
         <MenuItem icon={<CodeIcon size={14} />} onSelect={() => void controller.openFolder(project.cwd, "editor")}>
-          Open in VS Code
+          {t("sidebar.openInVsCode")}
         </MenuItem>
         <MenuItem icon={<CopyIcon size={14} />} onSelect={() => void copyText(project.cwd)}>
-          Copy path
+          {t("sidebar.copyPath")}
         </MenuItem>
         <MenuItem icon={<ArrowsClockwiseIcon size={14} />} onSelect={() => void controller.refreshProject(project.cwd)}>
-          Refresh threads
+          {t("sidebar.refreshThreads")}
         </MenuItem>
         <MenuSeparator />
         <MenuItem icon={<XIcon size={14} />} tone="danger" onSelect={() => void controller.hideProject(project.cwd)}>
-          Remove from sidebar
+          {t("sidebar.removeFromSidebar")}
         </MenuItem>
       </MenuContent>
     </Menu>
@@ -848,17 +849,17 @@ function GroupByMenu() {
   const groupBy = useApp((s) => s.prefs.groupBy);
   return (
     <Menu>
-      <Tip label="Group threads">
+      <Tip label={t("sidebar.groupThreads")}>
         <MenuTrigger asChild>
-          <IconButton size="xs" label="Group threads">
+          <IconButton size="xs" label={t("sidebar.groupThreads")}>
             <FunnelSimpleIcon size={14} />
           </IconButton>
         </MenuTrigger>
       </Tip>
       <MenuContent align="end">
         <MenuRadioGroup value={groupBy} onValueChange={(v) => controller.setGroupBy(v === "status" ? "status" : "project")}>
-          <MenuOption value="project" icon={<FolderIcon size={14} />} label="By project" description="Each project with its threads" />
-          <MenuOption value="status" icon={<StackIcon size={14} />} label="By status" description="Needs you, working, ready for review" />
+          <MenuOption value="project" icon={<FolderIcon size={14} />} label={t("sidebar.byProject")} description={t("sidebar.byProjectDesc")} />
+          <MenuOption value="status" icon={<StackIcon size={14} />} label={t("sidebar.byStatus")} description={t("sidebar.byStatusDesc")} />
         </MenuRadioGroup>
       </MenuContent>
     </Menu>
@@ -895,12 +896,12 @@ function EditorExtensionCard(props: { focusAfter: { readonly current: HTMLButton
   };
   return (
     <div className="shrink-0 px-2 pb-2">
-      <section ref={card} aria-label="Editor extension" className="relative rounded-xl bg-raised py-2.5 pr-8 pl-3 shadow-card">
+      <section ref={card} aria-label={t("sidebar.editorExtension")} className="relative rounded-xl bg-raised py-2.5 pr-8 pl-3 shadow-card">
         <p className="flex items-center gap-1.5 text-xs font-medium text-fg">
           <CodeIcon size={13} className="shrink-0 text-subtle" aria-hidden="true" />
-          Helicon is in your editor too
+          {t("sidebar.editorExtensionTitle")}
         </p>
-        <p className="mt-0.5 text-xs leading-relaxed text-muted">A side panel for VS Code, Cursor and Windsurf, with the same threads.</p>
+        <p className="mt-0.5 text-xs leading-relaxed text-muted">{t("sidebar.editorExtensionBody")}</p>
         <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs">
           {EXTENSION_LINKS.map((link) => (
             <a
@@ -914,8 +915,8 @@ function EditorExtensionCard(props: { focusAfter: { readonly current: HTMLButton
             </a>
           ))}
         </p>
-        <Tip label="Dismiss">
-          <IconButton size="xs" label="Dismiss" onClick={dismiss} className="absolute top-1.5 right-1.5">
+        <Tip label={t("sidebar.dismiss")}>
+          <IconButton size="xs" label={t("sidebar.dismiss")} onClick={dismiss} className="absolute top-1.5 right-1.5">
             <XIcon size={12} />
           </IconButton>
         </Tip>
@@ -932,15 +933,15 @@ function SidebarFooter() {
   const hostError = useApp((s) => s.hostError);
   const status =
     connection === "lost"
-      ? { dot: "bg-warn", text: "Reconnecting to Helicon" }
+      ? { dot: "bg-warn", text: t("sidebar.reconnecting") }
       : hostError
-        ? { dot: "bg-danger", text: "Muse needs attention" }
+        ? { dot: "bg-danger", text: t("sidebar.museNeedsAttention") }
         : env?.museSignedIn === false
-          ? { dot: "bg-warn", text: "Sign in to Muse" }
+          ? { dot: "bg-warn", text: t("sidebar.signInToMuse") }
           : env?.platform === "win32" && env.runtime !== "native"
-            ? { dot: "bg-ok", text: `Muse in WSL (${env.defaultDistro ?? "Ubuntu"})` }
-            : { dot: "bg-ok", text: "Muse ready" };
-  const signIn = env?.museSignedIn === false ? "Run muse login in a terminal, then check again." : null;
+            ? { dot: "bg-ok", text: t("sidebar.museInWsl", { distro: env.defaultDistro ?? "Ubuntu" }) }
+            : { dot: "bg-ok", text: t("sidebar.museReady") };
+  const signIn = env?.museSignedIn === false ? t("sidebar.signInDetail") : null;
   const detail = hostError ?? signIn ?? (env?.musePath ? `${env.musePath}  |  Helicon ${env.version}` : `Helicon ${env?.version ?? ""}`);
   return (
     <div className="flex h-11 shrink-0 items-center gap-0.5 border-t border-line px-2">
@@ -950,19 +951,19 @@ function SidebarFooter() {
           <span className="truncate">{status.text}</span>
         </div>
       </Tip>
-      <Tip label="Refresh threads from Muse" side="top">
-        <IconButton label="Refresh threads from Muse" onClick={() => void controller.discoverAll()} disabled={discovering}>
+      <Tip label={t("sidebar.refreshFromMuse")} side="top">
+        <IconButton label={t("sidebar.refreshFromMuse")} onClick={() => void controller.discoverAll()} disabled={discovering}>
           <ArrowsClockwiseIcon size={14} className={cn(discovering && "animate-spin")} />
         </IconButton>
       </Tip>
       <PlanPill />
-      <Tip label="Usage and cost" side="top">
-        <IconButton label="Usage and cost" onClick={() => controller.navigate({ kind: "usage" })}>
+      <Tip label={t("sidebar.usageAndCost")} side="top">
+        <IconButton label={t("sidebar.usageAndCost")} onClick={() => controller.navigate({ kind: "usage" })}>
           <ChartBarIcon size={14} />
         </IconButton>
       </Tip>
-      <Tip label="Settings" shortcut={[MOD, ","]} side="top">
-        <IconButton label="Settings" onClick={() => controller.navigate({ kind: "settings" })}>
+      <Tip label={t("sidebar.settings")} shortcut={[MOD, ","]} side="top">
+        <IconButton label={t("sidebar.settings")} onClick={() => controller.navigate({ kind: "settings" })}>
           <GearSixIcon size={14} />
         </IconButton>
       </Tip>
@@ -976,23 +977,23 @@ export function updateSummary(updates: UpdateState, autoUpdate: boolean, paused:
   const version = updates.update?.version ?? "";
   switch (updates.status) {
     case "checking":
-      return "Checking for updates";
+      return t("sidebar.updateChecking");
     case "available":
-      return paused ? `Version ${version} is available. Updates are paused.` : `Version ${version} is available`;
+      return paused ? t("sidebar.updateAvailablePaused", { version }) : t("sidebar.updateAvailable", { version });
     case "downloading":
-      return `Downloading version ${version}${updates.progress !== null ? `, ${Math.round(updates.progress * 100)}%` : ""}`;
+      return updates.progress !== null ? t("sidebar.updateDownloadingProgress", { version, percent: Math.round(updates.progress * 100) }) : t("sidebar.updateDownloading", { version });
     case "ready":
-      return autoUpdate && !paused ? `Version ${version} installs when you close Helicon` : `Version ${version} is ready to install`;
+      return autoUpdate && !paused ? t("sidebar.updateInstallsOnClose", { version }) : t("sidebar.updateReady", { version });
     case "installing":
-      return "Installing the update";
+      return t("sidebar.updateInstalling");
     case "error":
-      return "Could not check for updates";
+      return t("sidebar.updateCheckFailed");
     case "upToDate": {
       const ago = updates.checkedAt ? relativeTime(new Date(updates.checkedAt).toISOString(), now) : "";
-      return paused ? "Up to date. Updates are paused." : ago && ago !== "now" ? `Up to date, checked ${ago} ago` : "Up to date";
+      return paused ? t("sidebar.upToDatePaused") : ago && ago !== "now" ? t("sidebar.upToDateChecked", { ago }) : t("sidebar.upToDate");
     }
     default:
-      return paused ? "Updates are paused" : autoUpdate ? "Helicon updates itself" : "Automatic updates are off";
+      return paused ? t("sidebar.updatesPaused") : autoUpdate ? t("sidebar.updatesSelf") : t("sidebar.updatesOff");
   }
 }
 
@@ -1012,9 +1013,9 @@ function UpdatesMenu() {
   const busy = status === "checking" || status === "downloading" || status === "installing";
   return (
     <Menu>
-      <Tip label={status === "ready" ? `Helicon ${version} is ready to install` : waiting ? `Helicon ${version} is available` : "Updates"} side="top">
+      <Tip label={status === "ready" ? t("sidebar.updateTipReady", { version }) : waiting ? t("sidebar.updateTipAvailable", { version }) : t("sidebar.updates")} side="top">
         <MenuTrigger asChild>
-          <IconButton label="Updates" className="relative">
+          <IconButton label={t("sidebar.updates")} className="relative">
             <DownloadSimpleIcon size={15} />
             {waiting ? (
               <span
@@ -1039,27 +1040,27 @@ function UpdatesMenu() {
         <MenuSeparator />
         {status === "ready" ? (
           <MenuItem icon={<ArrowClockwiseIcon size={14} />} onSelect={() => controller.restartToUpdate()}>
-            Restart to update
+            {t("sidebar.restartToUpdate")}
           </MenuItem>
         ) : null}
         {status === "available" ? (
           <MenuItem icon={<ArrowLineDownIcon size={14} />} onSelect={() => controller.downloadUpdate()}>
-            Download version {version}
+            {t("sidebar.downloadVersion", { version })}
           </MenuItem>
         ) : null}
         <MenuItem icon={<ArrowsClockwiseIcon size={14} />} disabled={busy} onSelect={() => controller.checkForUpdates()}>
-          Check for updates
+          {t("sidebar.checkForUpdates")}
         </MenuItem>
         <MenuSeparator />
         <MenuCheck
           checked={autoUpdate}
           onChange={(on) => controller.setAutoUpdate(on)}
-          description="Download new versions in the background and install them when Helicon closes"
+          description={t("sidebar.automaticUpdatesDesc")}
         >
-          Automatic updates
+          {t("sidebar.automaticUpdates")}
         </MenuCheck>
         <MenuItem icon={paused ? <PlayIcon size={14} /> : <PauseIcon size={14} />} onSelect={() => controller.setUpdatesPaused(!paused)}>
-          {paused ? "Resume updates" : "Pause updates"}
+          {paused ? t("sidebar.resumeUpdates") : t("sidebar.pauseUpdates")}
         </MenuItem>
       </MenuContent>
     </Menu>
@@ -1082,19 +1083,19 @@ function ThemeMenu() {
   const icon = theme === "light" ? <SunIcon size={15} /> : theme === "dark" ? <MoonIcon size={15} /> : <MonitorIcon size={15} />;
   return (
     <Menu>
-      <Tip label="Theme" side="top">
+      <Tip label={t("sidebar.theme")} side="top">
         <MenuTrigger asChild>
-          <IconButton label="Theme">{icon}</IconButton>
+          <IconButton label={t("sidebar.theme")}>{icon}</IconButton>
         </MenuTrigger>
       </Tip>
       <MenuContent side="top" align="end" className="min-w-[160px]">
         <MenuRadioGroup value={theme} onValueChange={(v) => controller.setTheme(v === "light" || v === "dark" ? v : "system")}>
-          <MenuOption value="system" icon={<MonitorIcon size={14} />} label="System" />
-          <MenuOption value="light" icon={<SunIcon size={14} />} label="Light" />
-          <MenuOption value="dark" icon={<MoonIcon size={14} />} label="Dark" />
+          <MenuOption value="system" icon={<MonitorIcon size={14} />} label={t("sidebar.themeSystem")} />
+          <MenuOption value="light" icon={<SunIcon size={14} />} label={t("sidebar.themeLight")} />
+          <MenuOption value="dark" icon={<MoonIcon size={14} />} label={t("sidebar.themeDark")} />
         </MenuRadioGroup>
         <MenuSeparator />
-        <p className="px-2.5 pt-1 pb-1.5 text-2xs font-medium text-subtle">Code</p>
+        <p className="px-2.5 pt-1 pb-1.5 text-2xs font-medium text-subtle">{t("sidebar.codeHeading")}</p>
         <MenuRadioGroup
           value={codeTheme}
           onValueChange={(v) => controller.setCodeTheme(CODE_THEMES.includes(v as CodeTheme) ? (v as CodeTheme) : "helicon")}
@@ -1138,7 +1139,7 @@ function ResizeHandle() {
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize sidebar"
+      aria-label={t("sidebar.resizeSidebar")}
       aria-valuenow={width}
       aria-valuemin={220}
       aria-valuemax={480}
@@ -1173,20 +1174,20 @@ function SidebarEmpty() {
   const discovering = useApp((s) => s.discovering);
   return (
     <div className="px-2 pt-3 text-sm">
-      <p className="font-medium text-fg">No projects yet</p>
+      <p className="font-medium text-fg">{t("sidebar.noProjects")}</p>
       <p className="mt-1 text-xs leading-relaxed text-muted">
-        Add a folder to start a thread. Threads you ran from the Muse terminal show up here on their own.
+        {t("sidebar.noProjectsBody")}
       </p>
       <button
         type="button"
         onClick={() => controller.setAddProjectOpen(true)}
         className="mt-3 inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-accent-text hover:bg-hover"
       >
-        <FolderPlusIcon size={14} /> Add project
+        <FolderPlusIcon size={14} /> {t("sidebar.addProject")}
       </button>
       {discovering ? (
         <p className="mt-3 flex items-center gap-2 text-xs text-subtle">
-          <Spinner size={10} /> Looking for Muse threads
+          <Spinner size={10} /> {t("sidebar.lookingForThreads")}
         </p>
       ) : null}
     </div>

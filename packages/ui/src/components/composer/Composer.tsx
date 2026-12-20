@@ -32,6 +32,7 @@ import { PixelFlow } from "../ui/PixelFlow.js";
 import { ContextMeter } from "./ContextPanel.js";
 import { SlashMenu, slashOptionId, type SlashMenuState } from "./SlashMenu.js";
 import { SwapIcon } from "../ui/sourced.js";
+import { t } from "../../i18n/index.js";
 import { FOCUS_HOME } from "../../app/a11y.js";
 
 const DRAFT_PREFIX = "helicon.draft.";
@@ -353,24 +354,24 @@ export function Composer(props: ComposerProps) {
 
   const threadTitle = useApp((s) => (props.sessionId ? (s.sessions[props.sessionId]?.title ?? null) : null));
   const placeholder = props.readOnly
-    ? "Read-only while another Muse session has this thread open"
+    ? t("composer.placeholder.readOnly")
     : props.running
       ? steerByDefault
-        ? `Steer this turn, or press ${MOD}+Enter to queue for later`
-        : `Queue a follow-up, or press ${MOD}+Enter to add it to this turn`
+        ? t("composer.placeholder.steer", { mod: MOD })
+        : t("composer.placeholder.queue", { mod: MOD })
       : props.variant === "home"
-        ? "Describe a change, a fix, or a question about the code. Use @path to point at files."
-        : "Reply, or ask for the next change";
+        ? t("composer.placeholder.home")
+        : t("composer.placeholder.reply");
 
   const sendLabel = showStop
-    ? "Stop the turn"
+    ? t("composer.stopTurn")
     : shell
-      ? "Run command"
+      ? t("composer.runCommand")
       : props.running
         ? steerByDefault
-          ? "Steer turn"
-          : "Queue message"
-        : "Send";
+          ? t("composer.steerTurn")
+          : t("composer.queueMessage")
+        : t("composer.send");
 
   return (
     <div
@@ -416,13 +417,13 @@ export function Composer(props: ComposerProps) {
       ) : null}
       {/* Names the thread, so landing in the composer says which conversation a message would go to. */}
       <label htmlFor={id} className="sr-only">
-        {threadTitle ? `Message Muse in ${threadTitle}` : "Message Muse"}
+        {threadTitle ? t("composer.messageMuseIn", { title: threadTitle }) : t("composer.messageMuse")}
       </label>
       {shell ? (
         <div className="flex items-center gap-1.5 px-4 pt-2.5 text-xs text-muted">
           <TerminalWindowIcon size={13} className="shrink-0" />
           <span className="truncate">
-            Helicon runs this{props.cwd ? ` in ${basename(props.cwd)}` : ""}; the output stays here until you send it to Muse
+            {props.cwd ? t("composer.shellRunsIn", { dir: basename(props.cwd) }) : t("composer.shellRuns")}
           </span>
         </div>
       ) : null}
@@ -472,8 +473,8 @@ export function Composer(props: ComposerProps) {
         {props.sessionId ? <CostMeter sessionId={props.sessionId} /> : null}
         {props.sessionId ? <ContextMeter sessionId={props.sessionId} /> : null}
         {props.running && props.sessionId && hasText ? (
-          <Tip label="Stop the turn" shortcut={["Esc"]}>
-            <IconButton size="md" label="Stop the turn" disabled={stopping} onClick={() => void controller.stop(props.sessionId as string)}>
+          <Tip label={t("composer.stopTurn")} shortcut={["Esc"]}>
+            <IconButton size="md" label={t("composer.stopTurn")} disabled={stopping} onClick={() => void controller.stop(props.sessionId as string)}>
               <SquareIcon weight="fill" size={11} />
             </IconButton>
           </Tip>
@@ -482,7 +483,7 @@ export function Composer(props: ComposerProps) {
           <button
             type="button"
             aria-label={
-              showStop ? "Stop the turn" : shell ? "Run command" : props.running ? (steerByDefault ? "Steer turn" : "Queue message") : "Send message"
+              showStop ? t("composer.stopTurn") : shell ? t("composer.runCommand") : props.running ? (steerByDefault ? t("composer.steerTurn") : t("composer.queueMessage")) : t("composer.sendMessage")
             }
             disabled={showStop ? stopping : (!hasText && files.length === 0) || props.readOnly || starting}
             onClick={() =>
@@ -534,7 +535,7 @@ const ToolbarTrigger = forwardRef<
 /** Marks contributor-tier models. In menus the option's description explains it; elsewhere a tooltip does. */
 function ContributorBadge(props: { tip?: boolean }) {
   const badge = <span className="shrink-0 rounded-[5px] bg-warn-soft px-1 py-px text-2xs font-medium text-warn-text">Contributor</span>;
-  return props.tip ? <Tip label="Your chats may be used to improve Meta's products">{badge}</Tip> : badge;
+  return props.tip ? <Tip label={t("composer.contributorTip")}>{badge}</Tip> : badge;
 }
 
 /** Which way a composer menu opens: away from the screen edge the composer sits against. */
@@ -559,7 +560,7 @@ function ModelPicker(props: { sessionId: string | null; side: PickerSide }) {
           label={
             <>
               {/* Name comes from the content, so it always contains the visible text (voice control). */}
-              <span className="sr-only">Model: </span>
+              <span className="sr-only">{t("composer.modelPrefix")}</span>
               <span className="truncate">{modelDisplayName(current)}</span>
               {contributor ? (
                 <span className="ml-1.5">
@@ -571,9 +572,9 @@ function ModelPicker(props: { sessionId: string | null; side: PickerSide }) {
         />
       </MenuTrigger>
       <MenuContent side={props.side} className="w-[330px]">
-        <MenuLabel>Model</MenuLabel>
+        <MenuLabel>{t("composer.model")}</MenuLabel>
         {models.length === 0 ? (
-          <p className="px-2 pb-2 text-xs text-muted">The model list loads once Muse is running.</p>
+          <p className="px-2 pb-2 text-xs text-muted">{t("composer.modelListLoading")}</p>
         ) : (
           <MenuRadioGroup value={current ?? ""} onValueChange={(value) => void controller.setModel(value)}>
             {models.map((m) => (
@@ -584,9 +585,9 @@ function ModelPicker(props: { sessionId: string | null; side: PickerSide }) {
                 badge={m.contributor ? <ContributorBadge /> : null}
                 description={
                   m.contributor
-                    ? "Prompts and outputs may be used to improve Meta's products."
+                    ? t("composer.contributorDescription")
                     : m.contextLimit
-                      ? `${formatTokens(m.contextLimit)} token context`
+                      ? t("composer.tokenContext", { count: formatTokens(m.contextLimit) })
                       : undefined
                 }
               />
@@ -612,21 +613,21 @@ function AccountPicker(props: { sessionId: string | null; cwd: string | null; va
   if (props.sessionId !== null || !props.cwd || isSshPath(props.cwd) || !(accounts && accounts.length > 0)) {
     return null;
   }
-  const label = accounts.find((a) => a.id === current)?.name ?? "Default login";
+  const label = accounts.find((a) => a.id === current)?.name ?? t("composer.defaultLogin");
   return (
     <Menu open={open} onOpenChange={(next) => (next ? controller.setPicker("account") : controller.closePicker("account"))}>
       <MenuTrigger asChild>
-        <ToolbarTrigger aria-label={`Account: ${label}`} icon={<UserIcon size={13} />} label={<span className="truncate">{label}</span>} />
+        <ToolbarTrigger aria-label={t("composer.accountLabel", { name: label })} icon={<UserIcon size={13} />} label={<span className="truncate">{label}</span>} />
       </MenuTrigger>
       <MenuContent side={props.variant === "home" ? "bottom" : "top"} className="w-[300px]">
-        <MenuLabel>Account</MenuLabel>
+        <MenuLabel>{t("composer.account")}</MenuLabel>
         <MenuRadioGroup
           value={current ?? ""}
           onValueChange={(value) => void controller.setProjectDefaultAccount(props.cwd as string, value || null)}
         >
-          <MenuOption value="" label="Default login" />
+          <MenuOption value="" label={t("composer.defaultLogin")} />
           {accounts.map((a) => (
-            <MenuOption key={a.id} value={a.id} label={a.name} description={a.hasLogin ? (a.email ?? "Signed in") : "Not signed in"} />
+            <MenuOption key={a.id} value={a.id} label={a.name} description={a.hasLogin ? (a.email ?? t("composer.signedIn")) : t("composer.notSignedIn")} />
           ))}
         </MenuRadioGroup>
       </MenuContent>
@@ -636,14 +637,14 @@ function AccountPicker(props: { sessionId: string | null; cwd: string | null; va
 
 /** Effort levels on the faster-to-smarter scale. Auto sits outside it: Muse picks per turn. */
 export const LEVELS: { value: ReasoningEffort; label: string; description: string }[] = [
-  { value: "none", label: "Off", description: "Answers right away, without reasoning" },
-  { value: "minimal", label: "Minimal", description: "A quick think before answering" },
-  { value: "low", label: "Low", description: "Light reasoning for simple changes" },
-  { value: "medium", label: "Medium", description: "Balanced speed and depth" },
-  { value: "high", label: "High", description: "Thinks harder problems through" },
-  { value: "xhigh", label: "Extra high", description: "Deep reasoning for tricky work" },
+  { value: "none", get label() { return t("composer.effort.off"); }, get description() { return t("composer.effort.off.description"); } },
+  { value: "minimal", get label() { return t("composer.effort.minimal"); }, get description() { return t("composer.effort.minimal.description"); } },
+  { value: "low", get label() { return t("composer.effort.low"); }, get description() { return t("composer.effort.low.description"); } },
+  { value: "medium", get label() { return t("composer.effort.medium"); }, get description() { return t("composer.effort.medium.description"); } },
+  { value: "high", get label() { return t("composer.effort.high"); }, get description() { return t("composer.effort.high.description"); } },
+  { value: "xhigh", get label() { return t("composer.effort.xhigh"); }, get description() { return t("composer.effort.xhigh.description"); } },
   // No Ultra: Muse Code 1.3.0 sends "ultra" to the model as "max", and the CLI stopped offering it.
-  { value: "max", label: "Max", description: "The slowest and most thorough" },
+  { value: "max", get label() { return t("composer.effort.max"); }, get description() { return t("composer.effort.max.description"); } },
 ];
 const TOP = LEVELS.length - 1;
 // Where the slider rests while Auto is on and nothing was picked yet: Medium.
@@ -660,7 +661,7 @@ function EffortPicker(props: { side: PickerSide }) {
   const picked = LEVELS.findIndex((l) => l.value === effort);
   const auto = picked < 0;
   const position = auto ? resting : picked;
-  const label = auto ? "Auto" : (LEVELS[picked]?.label ?? "Auto");
+  const label = auto ? t("composer.effort.auto") : (LEVELS[picked]?.label ?? t("composer.effort.auto"));
   const ultra = !auto && picked === TOP;
   const choose = (index: number) => {
     const level = LEVELS[index];
@@ -672,7 +673,7 @@ function EffortPicker(props: { side: PickerSide }) {
   return (
     <Popover.Root open={open} onOpenChange={(next) => (next ? controller.setPicker("effort") : controller.closePicker("effort"))}>
       <Popover.Trigger asChild>
-        <ToolbarTrigger aria-label={`Reasoning effort: ${label}`} icon={<BrainIcon size={13} />} label={label} />
+        <ToolbarTrigger aria-label={t("composer.reasoningEffortLabel", { level: label })} icon={<BrainIcon size={13} />} label={label} />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
@@ -687,13 +688,13 @@ function EffortPicker(props: { side: PickerSide }) {
           className="pop z-[var(--z-dropdown)] w-[300px] max-w-[calc(100dvw-24px)] rounded-xl bg-raised p-3.5 text-fg shadow-pop outline-none"
         >
           <div className="flex items-center gap-2">
-            <span className="text-sm text-muted">Effort</span>
+            <span className="text-sm text-muted">{t("composer.effort")}</span>
             <span className={cn("text-sm font-semibold", !auto && picked === TOP ? "text-accent-text" : "text-fg")}>{label}</span>
             <span className="flex-1" />
-            <Tip label="Higher effort thinks longer for more thorough answers, but each turn takes more time.">
+            <Tip label={t("composer.effortTip")}>
               <button
                 type="button"
-                aria-label="What effort does"
+                aria-label={t("composer.effortWhat")}
                 className="-m-1 rounded-full p-1 text-subtle transition-colors duration-100 hover:text-fg"
               >
                 <QuestionIcon size={15} />
@@ -701,8 +702,8 @@ function EffortPicker(props: { side: PickerSide }) {
             </Tip>
           </div>
           <div className="mt-4 flex justify-between text-xs text-subtle">
-            <span>Faster</span>
-            <span>Smarter</span>
+            <span>{t("composer.faster")}</span>
+            <span>{t("composer.smarter")}</span>
           </div>
           <Slider.Root
             min={0}
@@ -714,7 +715,7 @@ function EffortPicker(props: { side: PickerSide }) {
                 choose(index);
               }
             }}
-            aria-label="Reasoning effort"
+            aria-label={t("composer.reasoningEffort")}
             className={cn("effort-slider relative mt-2 flex h-8 touch-none items-center select-none", auto && "opacity-60")}
           >
             <Slider.Track className="relative h-full grow overflow-hidden rounded-lg bg-active">
@@ -741,11 +742,11 @@ function EffortPicker(props: { side: PickerSide }) {
             />
           </Slider.Root>
           <p className={cn("mt-2 text-xs", auto ? "text-subtle" : "text-muted")}>
-            {auto ? "Muse picks the effort for each turn" : LEVELS[position]?.description}
+            {auto ? t("composer.effortAutoDescription") : LEVELS[position]?.description}
           </p>
           <div className="mt-3 flex items-center gap-3 border-t border-line pt-3">
             <label htmlFor={switchId} className="min-w-0 flex-1 cursor-default text-sm text-fg">
-              Let Muse decide
+              {t("composer.effortLetMuseDecide")}
             </label>
             <Switch.Root
               id={switchId}
@@ -763,23 +764,23 @@ function EffortPicker(props: { side: PickerSide }) {
 }
 
 export const MODES: { value: ApprovalMode; label: string; description: string; icon: ReactNode }[] = [
-  { value: "onRequest", label: "Ask first", description: "Muse asks before anything that needs approval.", icon: <ShieldIcon size={14} /> },
+  { value: "onRequest", get label() { return t("composer.mode.askFirst"); }, get description() { return t("composer.mode.askFirst.description"); }, icon: <ShieldIcon size={14} /> },
   {
     value: "promptUnmatched",
-    label: "Ask for unlisted",
-    description: "Commands your rules allow just run; anything else asks.",
+    get label() { return t("composer.mode.askUnlisted"); },
+    get description() { return t("composer.mode.askUnlisted.description"); },
     icon: <ShieldChevronIcon size={14} />,
   },
   {
     value: "denyUnmatched",
-    label: "Deny unlisted",
-    description: "Commands your rules allow just run; anything else is refused.",
+    get label() { return t("composer.mode.denyUnlisted"); },
+    get description() { return t("composer.mode.denyUnlisted.description"); },
     icon: <LockIcon size={14} />,
   },
   {
     value: "allowAll",
-    label: "Full access",
-    description: "Every tool runs without asking. Only for sandboxes.",
+    get label() { return t("composer.mode.fullAccess"); },
+    get description() { return t("composer.mode.fullAccess.description"); },
     icon: <ShieldWarningIcon size={14} />,
   },
 ];
@@ -806,22 +807,22 @@ function AccessPicker(props: { sessionId: string | null; side: PickerSide }) {
       <Menu open={open} onOpenChange={(next) => (next ? controller.setPicker("permissions") : controller.closePicker("permissions"))}>
         <MenuTrigger asChild>
           <ToolbarTrigger
-            aria-label={yolo ? "Permissions: YOLO mode" : `Permissions: ${mode?.label}`}
+            aria-label={yolo ? t("composer.permissionsYolo") : t("composer.permissionsLabel", { mode: mode?.label ?? "" })}
             icon={yolo ? <LightningIcon size={14} /> : mode?.icon}
             label={yolo ? "YOLO" : mode?.label}
             tone={yolo || current === "allowAll" || bypass ? "warn" : undefined}
           />
         </MenuTrigger>
         <MenuContent side={props.side} className="w-[300px]">
-          <MenuLabel>Permissions</MenuLabel>
+          <MenuLabel>{t("composer.permissions")}</MenuLabel>
           {/* The `muse --yolo` posture: no approvals, no sandbox, trusted workspace. Above the modes because it owns them while on. */}
           <div className="flex items-start gap-3 px-2 pt-1 pb-2.5">
             <label htmlFor={yoloId} className="min-w-0 flex-1 cursor-default">
               <span className="flex items-center gap-1.5 text-sm text-fg">
                 <LightningIcon size={14} className="text-warn-text" aria-hidden="true" />
-                YOLO mode
+                {t("composer.yoloMode")}
               </span>
-              <span className="block text-xs text-muted">Nothing asks, new threads run unsandboxed. Restarts Muse hosts.</span>
+              <span className="block text-xs text-muted">{t("composer.yoloDescription")}</span>
             </label>
             <Switch.Root
               id={yoloId}
@@ -847,12 +848,12 @@ function AccessPicker(props: { sessionId: string | null; side: PickerSide }) {
               <MenuOption key={m.value} value={m.value} icon={m.icon} label={m.label} description={m.description} disabled={yolo} />
             ))}
           </MenuRadioGroup>
-          {yolo ? <p className="px-2 pt-1 text-xs text-subtle">YOLO owns every thread&apos;s mode while it is on. Switch it off to choose.</p> : null}
+          {yolo ? <p className="px-2 pt-1 text-xs text-subtle">{t("composer.yoloOwnsModes")}</p> : null}
           {/* Muse asks whenever it cannot resolve a command's argv, whatever mode it is in. This answers those. */}
           <div className="mt-1 flex items-start gap-3 border-t border-line px-2 pt-2.5 pb-1">
             <label htmlFor={bypassId} className="min-w-0 flex-1 cursor-default">
-              <span className="block text-sm text-fg">Answer approvals for me</span>
-              <span className="block text-xs text-muted">Allowed once each, in every thread, until you close Helicon.</span>
+              <span className="block text-sm text-fg">{t("composer.answerApprovals")}</span>
+              <span className="block text-xs text-muted">{t("composer.answerApprovalsDescription")}</span>
             </label>
             <Switch.Root
               id={bypassId}
@@ -868,8 +869,8 @@ function AccessPicker(props: { sessionId: string | null; side: PickerSide }) {
       <Modal
         open={confirming}
         onOpenChange={setConfirming}
-        title="Give Muse full access?"
-        description="Every tool call, including shell commands and file writes, will run without asking you first. The OS sandbox still confines shells unless this thread started while sandboxing was switched off, or with YOLO mode on, in Settings. Use this only in a disposable environment."
+        title={t("composer.fullAccess.title")}
+        description={t("composer.fullAccess.description")}
       >
         <div className="mt-6 flex justify-end gap-2">
           <Button
@@ -879,10 +880,10 @@ function AccessPicker(props: { sessionId: string | null; side: PickerSide }) {
               controller.navigate({ kind: "settings" });
             }}
           >
-            Settings
+            {t("composer.settings")}
           </Button>
           <Button variant="ghost" onClick={() => setConfirming(false)}>
-            Keep asking
+            {t("composer.keepAsking")}
           </Button>
           <Button
             variant="danger"
@@ -891,19 +892,19 @@ function AccessPicker(props: { sessionId: string | null; side: PickerSide }) {
               void controller.setMode("allowAll");
             }}
           >
-            Allow full access
+            {t("composer.allowFullAccess")}
           </Button>
         </div>
       </Modal>
       <Modal
         open={confirmingBypass}
         onOpenChange={(next) => (next ? controller.setPicker("confirmBypass") : controller.closePicker("confirmBypass"))}
-        title="Answer approvals for you?"
-        description="Every approval Muse raises, in any thread, is allowed once without showing you the command first. Muse asks about the commands it could not resolve, so these are the ones nothing else has checked. This lasts until you close Helicon."
+        title={t("composer.bypass.title")}
+        description={t("composer.bypass.description")}
       >
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => controller.closePicker("confirmBypass")}>
-            Keep asking
+            {t("composer.keepAsking")}
           </Button>
           <Button
             variant="danger"
@@ -912,19 +913,19 @@ function AccessPicker(props: { sessionId: string | null; side: PickerSide }) {
               controller.setBypassAll(true);
             }}
           >
-            Answer them for me
+            {t("composer.bypass.confirm")}
           </Button>
         </div>
       </Modal>
       <Modal
         open={confirmingYolo}
         onOpenChange={(next) => (next ? controller.setPicker("confirmYolo") : controller.closePicker("confirmYolo"))}
-        title="Turn on YOLO mode?"
-        description="Like muse --yolo: nothing asks for approval in any thread, new threads run without sandbox confinement, and workspaces are trusted. The running Muse hosts restart, interrupting their turns, and threads already open keep the sandbox posture they started with. This stays on until you switch it off."
+        title={t("composer.yolo.title")}
+        description={t("composer.yolo.description")}
       >
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => controller.closePicker("confirmYolo")}>
-            Keep asking
+            {t("composer.keepAsking")}
           </Button>
           <Button
             variant="danger"
@@ -933,7 +934,7 @@ function AccessPicker(props: { sessionId: string | null; side: PickerSide }) {
               void controller.setYoloEnabled(true);
             }}
           >
-            Turn on YOLO
+            {t("composer.yolo.confirm")}
           </Button>
         </div>
       </Modal>
@@ -956,7 +957,7 @@ function SpeedReadout(props: { sessionId: string }) {
   }, running);
   if (running && live !== null) {
     return (
-      <Tip label="Estimated from the text streaming now">
+      <Tip label={t("composer.speedEstimated")}>
         <span tabIndex={0} className="shrink-0 px-1 text-2xs text-subtle tabular-nums">
           ~{formatSpeed(live)}
         </span>
@@ -967,7 +968,7 @@ function SpeedReadout(props: { sessionId: string }) {
     return null;
   }
   return (
-    <Tip label={`Last turn: ${formatTokens(last.tokens)} output tokens over ${formatDuration(last.ms)} of model calls`}>
+    <Tip label={t("composer.speedLastTurn", { tokens: formatTokens(last.tokens), duration: formatDuration(last.ms) })}>
       <span tabIndex={0} className="shrink-0 px-1 text-2xs text-subtle tabular-nums">
         {formatSpeed(last.tps)}
       </span>
@@ -997,9 +998,9 @@ export function ComposerFooter(props: { cwd: string | null; branch: string | nul
       <span className="hidden truncate md:inline">
         {props.running
           ? steerByDefault
-            ? `Enter steers this turn, ${MOD}+Enter queues, Esc stops`
-            : `Enter queues, ${MOD}+Enter adds to this turn, Esc stops`
-          : "Enter to send, Shift+Enter for a new line, / for commands, ! for shell"}
+            ? t("composer.footer.steer", { mod: MOD })
+            : t("composer.footer.queue", { mod: MOD })
+          : t("composer.footer.idle")}
       </span>
     </div>
   );

@@ -1,4 +1,5 @@
 import type { PlanUsage, PlanWindow } from "../types.js";
+import { t } from "../i18n/index.js";
 import { formatDuration, humanize } from "./format.js";
 import type { ThreadFold } from "./fold.js";
 
@@ -40,7 +41,7 @@ const MINUTE_MS = 60 * 1000;
 export function planAge(observedAtMs: number, now: number): string {
   const ms = Math.max(0, now - observedAtMs);
   if (ms < MINUTE_MS) {
-    return "just now";
+    return t("plan.justNow");
   }
   const minutes = Math.floor(ms / MINUTE_MS);
   if (minutes < 60) {
@@ -57,9 +58,9 @@ function tone(percent: number): PlanTone {
 function windowLabel(window: PlanWindow): string {
   const minutes = window.windowDurationMins;
   if (!minutes) {
-    return "Current window";
+    return t("plan.currentWindow");
   }
-  return minutes % 60 === 0 ? `${minutes / 60}-hour window` : `${minutes}-minute window`;
+  return minutes % 60 === 0 ? t("plan.hourWindow", { hours: minutes / 60 }) : t("plan.minuteWindow", { minutes });
 }
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -85,7 +86,7 @@ function row(key: PlanRow["key"], label: string, window: PlanWindow, now: number
     percent,
     used: underOne ? "<1%" : `${percent}%`,
     tone: tone(percent),
-    resets: left > 0 ? `Resets in ${formatReset(left)}` : "Reset",
+    resets: left > 0 ? t("plan.resetsIn", { time: formatReset(left) }) : t("plan.reset"),
   };
 }
 
@@ -96,7 +97,7 @@ export function planView(usage: PlanUsage | null, now: number): PlanView | null 
   }
   return {
     tier: /^[a-z][a-z0-9_ -]{0,31}$/i.test(usage.tier) ? humanize(usage.tier) : null,
-    rows: [row("window", windowLabel(usage.window), usage.window, now), row("weekly", "Weekly", usage.weekly, now)],
+    rows: [row("window", windowLabel(usage.window), usage.window, now), row("weekly", t("plan.weekly"), usage.weekly, now)],
     observedAtMs: usage.observedAtMs,
     stale: now - usage.observedAtMs > STALE_MS,
     age: planAge(usage.observedAtMs, now),

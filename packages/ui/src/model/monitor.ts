@@ -1,5 +1,6 @@
 import type { MspItem } from "../types.js";
 import type { ThreadFold, TurnView } from "./fold.js";
+import { t } from "../i18n/index.js";
 import { parseArgs, pickString } from "./format.js";
 
 /**
@@ -55,7 +56,7 @@ export function wakeLabels(turns: TurnView[]): Record<string, string> {
   for (const turn of turns) {
     if (turn.turnId && !turn.prompt && seen.size > 0) {
       const names = [...new Set([...seen.values()].filter((d): d is string => Boolean(d)))];
-      labels[turn.key] = seen.size === 1 && names[0] ? `Woken by a monitor: ${names[0]}` : "Woken by a monitor";
+      labels[turn.key] = seen.size === 1 && names[0] ? t("monitor.wokenByNamed", { name: names[0] }) : t("monitor.wokenBy");
     }
     for (const item of [...turn.entries, ...(turn.final ? [turn.final] : [])]) {
       if (isMonitor(item)) {

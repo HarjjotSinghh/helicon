@@ -1,4 +1,5 @@
 import type { ThreadFold } from "./fold.js";
+import { t, type MsgKey } from "../i18n/index.js";
 
 /**
  * A thread's goal, the way Muse keeps working toward an objective across turns. Muse reports the goal
@@ -28,17 +29,17 @@ export const GOAL_TOOLS: ReadonlySet<string> = new Set(["create_goal", "update_g
 
 export type GoalTone = "active" | "paused" | "done" | "attention" | "ended";
 
-const STATUS: Record<string, { label: string; tone: GoalTone }> = {
-  active: { label: "In progress", tone: "active" },
-  paused: { label: "Paused", tone: "paused" },
-  complete: { label: "Done", tone: "done" },
-  blocked: { label: "Blocked", tone: "attention" },
-  budget_limited: { label: "Out of budget", tone: "attention" },
-  usage_limited: { label: "Usage limit reached", tone: "attention" },
-  cleared: { label: "Cleared", tone: "ended" },
-  cancelled: { label: "Cancelled", tone: "ended" },
-  superseded: { label: "Replaced", tone: "ended" },
-  abandoned: { label: "Abandoned", tone: "ended" },
+const STATUS: Record<string, { labelKey: MsgKey; tone: GoalTone }> = {
+  active: { labelKey: "goal.statusActive", tone: "active" },
+  paused: { labelKey: "goal.statusPaused", tone: "paused" },
+  complete: { labelKey: "goal.statusComplete", tone: "done" },
+  blocked: { labelKey: "goal.statusBlocked", tone: "attention" },
+  budget_limited: { labelKey: "goal.statusBudgetLimited", tone: "attention" },
+  usage_limited: { labelKey: "goal.statusUsageLimited", tone: "attention" },
+  cleared: { labelKey: "goal.statusCleared", tone: "ended" },
+  cancelled: { labelKey: "goal.statusCancelled", tone: "ended" },
+  superseded: { labelKey: "goal.statusSuperseded", tone: "ended" },
+  abandoned: { labelKey: "goal.statusAbandoned", tone: "ended" },
 };
 
 export interface GoalView {
@@ -127,10 +128,10 @@ export function latestGoalRecord(fold: ThreadFold): { record: GoalRecord; turnId
 export function statusLabel(status: string): { label: string; tone: GoalTone } {
   const known = STATUS[status];
   if (known) {
-    return known;
+    return { label: t(known.labelKey), tone: known.tone };
   }
   const words = status.replace(/[_-]+/g, " ").trim();
-  return { label: words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : "Unknown", tone: "paused" };
+  return { label: words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : t("goal.unknown"), tone: "paused" };
 }
 
 /** Turns with work recorded while the goal ran: from `start` to `end`, outside its pauses, plus the turn that set it. */

@@ -3,6 +3,8 @@
  * a browser has none, so none of this runs there.
  */
 
+import { t } from "../i18n/index.js";
+
 export interface AvailableUpdate {
   version: string;
   notes: string | null;
@@ -51,7 +53,7 @@ function messageOf(error: unknown): string {
   if (error instanceof Error) {
     return error.message;
   }
-  return typeof error === "string" && error ? error : "Something went wrong.";
+  return typeof error === "string" && error ? error : t("updates.somethingWentWrong");
 }
 
 /** Tauri throws this when latest.json exists but this OS is not in it yet (Windows publishes first). */

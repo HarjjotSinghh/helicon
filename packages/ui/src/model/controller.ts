@@ -63,6 +63,7 @@ import {
   type ComposerPicker,
   type FilePanel,
   type GroupBy,
+  type LanguagePref,
   type Prefs,
   type Route,
   type SkillsState,
@@ -70,6 +71,7 @@ import {
   type ThreadState,
   type Toast,
 } from "./store.js";
+import { setLocale, t } from "../i18n/index.js";
 import { NotificationManager, type Notifier } from "./notify.js";
 import { UpdateManager, type AppUpdater } from "./updates.js";
 
@@ -252,17 +254,33 @@ export function staleThreadReason(
  * Components read state through hooks and call these methods; they never talk to the client.
  */
 const GOAL_FAILURES: Record<GoalAction, string> = {
-  set: "Could not set the goal",
-  edit: "Could not change the goal",
-  pause: "Could not pause the goal",
-  resume: "Could not resume the goal",
-  clear: "Could not clear the goal",
+  get set() {
+    return t("controller.goalSetFailed");
+  },
+  get edit() {
+    return t("controller.goalEditFailed");
+  },
+  get pause() {
+    return t("controller.goalPauseFailed");
+  },
+  get resume() {
+    return t("controller.goalResumeFailed");
+  },
+  get clear() {
+    return t("controller.goalClearFailed");
+  },
 };
 
 const TASK_FAILURES: Record<TaskAction, string> = {
-  background: "Could not move that to the background",
-  stop: "Could not stop that task",
-  stopAll: "Could not stop the background tasks",
+  get background() {
+    return t("controller.taskBackgroundFailed");
+  },
+  get stop() {
+    return t("controller.taskStopFailed");
+  },
+  get stopAll() {
+    return t("controller.taskStopAllFailed");
+  },
 };
 
 export class HeliconController {
@@ -329,6 +347,7 @@ export class HeliconController {
   ) {
     const fallback = defaultPrefs(new Date(platform.now()).toISOString());
     this.store = new Store(initialState(revivePrefs(platform.loadPrefs(), fallback)));
+    setLocale(this.state.prefs.language);
     // Carries a pre-YOLO snapshot over a reload: the field itself is per-launch, but prefs are not.
     this.preYolo = this.state.prefs.preYolo;
   }
@@ -378,7 +397,7 @@ export class HeliconController {
   async askToNotify(): Promise<void> {
     const granted = (await this.notifier?.request()) ?? "denied";
     if (granted !== "granted") {
-      this.toast("info", "Notifications are off", "Your browser or system refused them, so nothing will be raised.");
+      this.toast("info", t("controller.notificationsOff"), t("controller.notificationsOffBody"));
       return;
     }
     this.setPrefs({ notifications: true });
@@ -395,9 +414,9 @@ export class HeliconController {
         if (next.status === "ready" && previous !== "ready") {
           this.toast(
             "info",
-            `Helicon ${next.update?.version ?? ""} is ready`,
-            this.state.prefs.autoUpdate && !this.state.prefs.updatesPaused ? "It installs when you close Helicon." : "Restart Helicon to install it.",
-            { label: "Restart now", run: () => this.restartToUpdate() },
+            t("controller.updateReady", { version: next.update?.version ?? "" }),
+            this.state.prefs.autoUpdate && !this.state.prefs.updatesPaused ? t("controller.updateInstallsOnClose") : t("controller.updateRestartToInstall"),
+            { label: t("controller.restartNow"), run: () => this.restartToUpdate() },
           );
         }
       },
@@ -542,11 +561,11 @@ export class HeliconController {
       await this.client.discover();
       await Promise.all([this.refresh(), this.loadPlanUsage()]);
       if (!silent) {
-        this.toast("success", "Threads refreshed");
+        this.toast("success", t("controller.threadsRefreshed"));
       }
     } catch (error) {
       if (!silent) {
-        this.toast("error", "Could not refresh threads from Muse", errorMessage(error));
+        this.toast("error", t("controller.refreshThreadsFailed"), errorMessage(error));
       }
     } finally {
       this.update((s) => ({ ...s, discovering: false }));
@@ -639,7 +658,7 @@ export class HeliconController {
     const mode = thread?.fold.meta.approvalMode ?? null;
     if (thread && !thread.readOnly && mode !== "allowAll") {
       this.patchMeta(sessionId, { approvalMode: "allowAll" });
-      void this.pushThreadModes({ [sessionId]: "allowAll" }, { [sessionId]: mode }, "asking");
+      void this.pushThreadModes({ [sessionId]: "allowAll" }, { [sessionId]: mode }, t("controller.keptAsking"));
     }
   }
 
@@ -908,10 +927,10 @@ export class HeliconController {
       case "host":
         if (event.state === "failed" || event.state === "exited") {
           this.update((s) => ({ ...s, hostError: event.message }));
-          this.toast("error", event.state === "failed" ? "Muse could not start" : "Muse stopped unexpectedly", event.message);
+          this.toast("error", event.state === "failed" ? t("controller.museCouldNotStart") : t("controller.museStopped"), event.message);
         } else if (event.state === "restarted") {
           this.update((s) => ({ ...s, hostError: null }));
-          this.toast("info", "Muse hosts restarted", event.message);
+          this.toast("info", t("controller.museHostsRestarted"), event.message);
           // A restart follows any settings PATCH, including one from a different client. Reload both
           // so this client's posture (and any thread it owns) tracks what actually took effect.
           void this.loadYoloSettings();
@@ -1116,7 +1135,7 @@ export class HeliconController {
     const target =
       (route.kind === "new" ? route.cwd : null) ?? this.state.prefs.lastProject ?? this.state.projects[0]?.cwd ?? null;
     if (!target) {
-      this.toast("info", "Add a project first", "Pick the folder Muse should work in.");
+      this.toast("info", t("controller.addProjectFirst"), t("controller.addProjectFirstBody"));
       this.setAddProjectOpen(true);
     }
     return target;
@@ -1221,7 +1240,7 @@ export class HeliconController {
       }
       return true;
     } catch (error) {
-      this.toast("error", "Could not start a thread", errorMessage(error));
+      this.toast("error", t("controller.startThreadFailed"), errorMessage(error));
       return false;
     } finally {
       this.setBusy("start", false);
@@ -1239,7 +1258,7 @@ export class HeliconController {
       return false;
     }
     if (thread.readOnly) {
-      this.toast("info", "This thread is read-only here", thread.readOnlyReason ?? "Another Muse session has it open.");
+      this.toast("info", t("controller.threadReadOnly"), thread.readOnlyReason ?? t("controller.anotherSessionHasIt"));
       return false;
     }
     // A second Enter lands before the composer clears, so one draft arrives twice: the first send owns
@@ -1295,7 +1314,7 @@ export class HeliconController {
         this.inflightSends.delete(key);
         return this.sendToThread(sessionId, text, options, true);
       }
-      this.toast("error", "Message not sent", errorMessage(error));
+      this.toast("error", t("controller.messageNotSent"), errorMessage(error));
       return false;
     } finally {
       this.inflightSends.delete(key);
@@ -1320,7 +1339,7 @@ export class HeliconController {
     try {
       await this.client.interruptTurn(sessionId, this.state.threads[sessionId]?.fold.activeTurnId ?? undefined);
     } catch (error) {
-      this.toast("error", "Could not stop the turn", errorMessage(error));
+      this.toast("error", t("controller.stopTurnFailed"), errorMessage(error));
     } finally {
       this.setBusy(key, false);
     }
@@ -1335,7 +1354,7 @@ export class HeliconController {
       await this.client.unqueueTurn(sessionId, echo.turnId);
       this.patchFold(sessionId, (f) => removeEcho(f, echo.localId));
     } catch (error) {
-      this.toast("info", "That message already started", errorMessage(error));
+      this.toast("info", t("controller.messageAlreadyStarted"), errorMessage(error));
     }
   }
 
@@ -1549,10 +1568,10 @@ export class HeliconController {
         /* it was already settled elsewhere; the card is gone either way */
       } else if (kind === "approvalRequirementStale") {
         this.restoreApproval(request);
-        this.toast("info", "The request changed", "Review the updated request and decide again.");
+        this.toast("info", t("controller.requestChanged"), t("controller.requestChangedBody"));
       } else {
         this.restoreApproval(request);
-        this.toast("error", "Decision not sent", errorMessage(error));
+        this.toast("error", t("controller.decisionNotSent"), errorMessage(error));
       }
     } finally {
       this.setBusy(key, false);
@@ -1600,7 +1619,7 @@ export class HeliconController {
     return this.settleInput(
       request,
       () => this.client.answerUserInput(request.sessionId, request.userInputId, answers),
-      "Answer not sent",
+      t("controller.answerNotSent"),
     );
   }
 
@@ -1608,7 +1627,7 @@ export class HeliconController {
     return this.settleInput(
       request,
       () => this.client.cancelUserInput(request.sessionId, request.userInputId),
-      "Could not skip the question",
+      t("controller.skipQuestionFailed"),
     );
   }
 
@@ -1616,7 +1635,7 @@ export class HeliconController {
     return this.settleInput(
       request,
       () => this.client.clarifyUserInput(request.sessionId, request.userInputId, content),
-      "Reply not sent",
+      t("controller.replyNotSent"),
     );
   }
 
@@ -1628,8 +1647,8 @@ export class HeliconController {
       this.setPrefs({ contributorAck: true });
       this.toast(
         "info",
-        "Contributor model selected",
-        model.description ?? "Prompts and outputs on contributor models may be used for product improvement.",
+        t("controller.contributorSelected"),
+        model.description ?? t("controller.contributorBody"),
       );
     }
     this.setPrefs({ defaultModelId: modelId });
@@ -1643,7 +1662,7 @@ export class HeliconController {
       await this.client.setSessionModel(route.sessionId, modelId);
     } catch (error) {
       this.patchMeta(route.sessionId, { modelId: previous });
-      this.toast("error", "Could not switch models", errorMessage(error));
+      this.toast("error", t("controller.switchModelsFailed"), errorMessage(error));
     }
   }
 
@@ -1651,7 +1670,7 @@ export class HeliconController {
     // The menu disables its modes under YOLO, but `/permissions` still lands here. Refusing beats
     // silently leaving YOLO: a thread-scoped command must not flip a host-wide posture behind a restart.
     if (this.state.yoloSettings?.enabled === true) {
-      this.toast("info", "YOLO is on", "Switch YOLO off to change permissions.");
+      this.toast("info", t("controller.yoloOn"), t("controller.yoloOnBody"));
       return;
     }
     this.setPrefs({ defaultMode: mode });
@@ -1665,7 +1684,7 @@ export class HeliconController {
       await this.client.setApprovalMode(route.sessionId, mode);
     } catch (error) {
       this.patchMeta(route.sessionId, { approvalMode: previous });
-      this.toast("error", "Could not change permissions", errorMessage(error));
+      this.toast("error", t("controller.changePermissionsFailed"), errorMessage(error));
     }
   }
 
@@ -1708,7 +1727,7 @@ export class HeliconController {
         // The flip never reached the server, so no mode was ever pushed: only the optimistic
         // flag comes back, nothing to unwind on the approvals side.
         this.update((s) => ({ ...s, yoloSettings: previous }));
-        this.toast("error", "Could not change the YOLO setting", errorMessage(error));
+        this.toast("error", t("controller.changeYoloFailed"), errorMessage(error));
         if (capturedPreYolo) {
           // This call's snapshot never armed anything: drop it so the next enable captures a
           // fresh one instead of restoring modes from a YOLO session that never happened.
@@ -1749,7 +1768,7 @@ export class HeliconController {
         this.patchMeta(sessionId, { approvalMode: "allowAll" });
         modes[sessionId] = "allowAll";
       }
-      void this.pushThreadModes(modes, this.preYolo?.threads ?? {}, "asking");
+      void this.pushThreadModes(modes, this.preYolo?.threads ?? {}, t("controller.keptAsking"));
       this.autoAllow(Object.keys(this.state.threads));
       return;
     }
@@ -1773,7 +1792,7 @@ export class HeliconController {
       modes[sessionId] = mode;
       fallback[sessionId] = "allowAll";
     }
-    void this.pushThreadModes(modes, fallback, "full access");
+    void this.pushThreadModes(modes, fallback, t("controller.keptFullAccess"));
   }
 
   /**
@@ -1799,7 +1818,7 @@ export class HeliconController {
       }
     });
     if (failed > 0) {
-      this.toast("error", "Could not change permissions for every thread", `${failed} thread${failed === 1 ? "" : "s"} kept ${kept}.`);
+      this.toast("error", t("controller.changePermissionsAllFailed"), t(failed === 1 ? "controller.threadsKept.one" : "controller.threadsKept.other", { failed, kept }));
     }
   }
 
@@ -1815,7 +1834,7 @@ export class HeliconController {
     } catch (error) {
       if (rev === this.titleSettingsRev) {
         this.update((s) => ({ ...s, titleSettings: previous }));
-        this.toast("error", "Could not change thread titles", errorMessage(error));
+        this.toast("error", t("controller.changeTitlesFailed"), errorMessage(error));
       }
     }
   }
@@ -1832,7 +1851,7 @@ export class HeliconController {
     } catch (error) {
       if (rev === this.titleSettingsRev) {
         this.update((s) => ({ ...s, titleSettings: previous }));
-        this.toast("error", "Could not change the title model", errorMessage(error));
+        this.toast("error", t("controller.changeTitleModelFailed"), errorMessage(error));
       }
     }
   }
@@ -1842,7 +1861,7 @@ export class HeliconController {
     // Refuse anyway: YOLO already forces the sandbox off, and flipping this switch behind it would
     // queue a pointless restart and desync the toggle from the setting it no longer controls.
     if (this.state.yoloSettings?.enabled === true) {
-      this.toast("info", "YOLO mode is on", "The sandbox is already off. Switch YOLO off to control it separately.");
+      this.toast("info", t("controller.yoloModeOn"), t("controller.yoloModeOnBody"));
       return;
     }
     const previous = this.state.sandboxSettings;
@@ -1863,7 +1882,7 @@ export class HeliconController {
     } catch (error) {
       if (rev === this.sandboxSettingsRev) {
         this.update((s) => ({ ...s, sandboxSettings: previous }));
-        this.toast("error", "Could not change the sandbox setting", errorMessage(error));
+        this.toast("error", t("controller.changeSandboxFailed"), errorMessage(error));
       }
     }
   }
@@ -1897,7 +1916,7 @@ export class HeliconController {
         // may have been an earlier flip's guess, since failed too.
         const feedSettings = this.feedSettingsConfirmed;
         this.update((s) => ({ ...s, feedSettings }));
-        this.toast("error", "Could not change the live updates setting", errorMessage(error));
+        this.toast("error", t("controller.changeLiveUpdatesFailed"), errorMessage(error));
       }
     }
     if (switchedOn) {
@@ -1922,7 +1941,7 @@ export class HeliconController {
       // A thread that is not loaded yet takes the effort with its next turn instead.
       const kind = errorKind(error);
       if (kind !== "sessionNotLoaded" && kind !== "sessionStreamMismatch") {
-        this.toast("error", "Could not change the effort for this thread", errorMessage(error));
+        this.toast("error", t("controller.changeEffortFailed"), errorMessage(error));
       }
     });
   }
@@ -1997,7 +2016,7 @@ export class HeliconController {
       await this.loadAccounts();
       return true;
     } catch (error) {
-      this.toast("error", "Could not create the account", errorMessage(error));
+      this.toast("error", t("controller.createAccountFailed"), errorMessage(error));
       return false;
     }
   }
@@ -2013,7 +2032,7 @@ export class HeliconController {
       await this.loadAccounts();
       return true;
     } catch (error) {
-      this.toast("error", "Could not rename the account", errorMessage(error));
+      this.toast("error", t("controller.renameAccountFailed"), errorMessage(error));
       return false;
     }
   }
@@ -2029,7 +2048,7 @@ export class HeliconController {
       await this.loadAccounts();
       return true;
     } catch (error) {
-      this.toast("error", "Could not remove the account", errorMessage(error));
+      this.toast("error", t("controller.removeAccountFailed"), errorMessage(error));
       return false;
     }
   }
@@ -2048,7 +2067,7 @@ export class HeliconController {
     } catch (error) {
       if (rev === this.projectDefaultRev) {
         this.update((s) => ({ ...s, projects: previous }));
-        this.toast("error", "Could not set the default account", errorMessage(error));
+        this.toast("error", t("controller.defaultAccountFailed"), errorMessage(error));
       }
     }
   }
@@ -2080,7 +2099,7 @@ export class HeliconController {
         return;
       }
       this.update((s) => ({ ...s, accountLogin: null }));
-      this.toast("error", "Could not start sign-in", errorMessage(error));
+      this.toast("error", t("controller.signInFailed"), errorMessage(error));
     }
   }
 
@@ -2157,7 +2176,7 @@ export class HeliconController {
       }
     } catch (error) {
       this.upsertSession(current);
-      this.toast("error", "Could not rename the thread", errorMessage(error));
+      this.toast("error", t("controller.renameThreadFailed"), errorMessage(error));
     }
   }
 
@@ -2177,13 +2196,13 @@ export class HeliconController {
     }
     try {
       await this.client.updateSession(sessionId, { archived: true });
-      this.toast("info", "Thread archived", current.title, {
-        label: "Undo",
+      this.toast("info", t("controller.threadArchived"), current.title, {
+        label: t("controller.undo"),
         run: () => void this.unarchive(current),
       });
     } catch (error) {
       this.upsertSession(current);
-      this.toast("error", "Could not archive the thread", errorMessage(error));
+      this.toast("error", t("controller.archiveThreadFailed"), errorMessage(error));
     }
   }
 
@@ -2204,7 +2223,7 @@ export class HeliconController {
       }
     } catch (error) {
       this.upsertSession(current);
-      this.toast("error", settled ? "Could not settle the thread" : "Could not bring the thread back", errorMessage(error));
+      this.toast("error", settled ? t("controller.settleThreadFailed") : t("controller.bringThreadBackFailed"), errorMessage(error));
     }
   }
 
@@ -2218,7 +2237,7 @@ export class HeliconController {
       const saved = await this.client.updateSession(session.sessionId, { archived: false });
       this.upsertSession(saved ?? { ...session, archived: false });
     } catch (error) {
-      this.toast("error", "Could not restore the thread", errorMessage(error));
+      this.toast("error", t("controller.restoreThreadFailed"), errorMessage(error));
     }
   }
 
@@ -2230,7 +2249,7 @@ export class HeliconController {
     try {
       await this.client.revealPath(path);
     } catch (error) {
-      this.toast("error", "Could not open the folder", errorMessage(error));
+      this.toast("error", t("controller.openFolderFailed"), errorMessage(error));
     }
   }
 
@@ -2245,13 +2264,13 @@ export class HeliconController {
       this.setAddProjectOpen(false);
       this.toast(
         "info",
-        "Repository cloned",
-        added.warning ? `Muse could not list its threads yet: ${added.warning}` : added.cwd,
+        t("controller.repositoryCloned"),
+        added.warning ? t("controller.projectThreadsNotListed", { warning: added.warning }) : added.cwd,
       );
       this.newThread(added.cwd);
       return true;
     } catch (error) {
-      this.toast("error", "Could not clone the repository", errorMessage(error));
+      this.toast("error", t("controller.cloneFailed"), errorMessage(error));
       return false;
     } finally {
       this.setBusy("cloneProject", false);
@@ -2269,12 +2288,12 @@ export class HeliconController {
       await this.refresh();
       this.setAddProjectOpen(false);
       if (added.warning) {
-        this.toast("info", "Project added", `Muse could not list its threads yet: ${added.warning}`);
+        this.toast("info", t("controller.projectAdded"), t("controller.projectThreadsNotListed", { warning: added.warning }));
       }
       this.newThread(added.cwd);
       return true;
     } catch (error) {
-      this.toast("error", "Could not add that folder", errorMessage(error));
+      this.toast("error", t("controller.addFolderFailed"), errorMessage(error));
       return false;
     } finally {
       this.setBusy("addProject", false);
@@ -2306,7 +2325,7 @@ export class HeliconController {
       await this.client.setProjectOrder(next.map((p) => p.cwd));
     } catch (error) {
       this.update((s) => ({ ...s, projects: current }));
-      this.toast("error", "Could not reorder the projects", errorMessage(error));
+      this.toast("error", t("controller.reorderProjectsFailed"), errorMessage(error));
     }
   }
 
@@ -2323,13 +2342,13 @@ export class HeliconController {
     }
     try {
       await this.client.hideProject(cwd);
-      this.toast("info", `Removed ${project.displayName} from the sidebar`, "Its Muse threads are untouched.", {
-        label: "Undo",
+      this.toast("info", t("controller.projectRemoved", { name: project.displayName }), t("controller.projectRemovedBody"), {
+        label: t("controller.undo"),
         run: () => void this.addProject(cwd),
       });
     } catch (error) {
       void this.refresh();
-      this.toast("error", "Could not remove the project", errorMessage(error));
+      this.toast("error", t("controller.removeProjectFailed"), errorMessage(error));
     }
   }
 
@@ -2338,7 +2357,7 @@ export class HeliconController {
       await this.client.discover(cwd);
       await this.refresh();
     } catch (error) {
-      this.toast("error", "Could not refresh that project", errorMessage(error));
+      this.toast("error", t("controller.refreshProjectFailed"), errorMessage(error));
     }
   }
 
@@ -2351,7 +2370,7 @@ export class HeliconController {
       await this.client.setPinned(cwd, !project.pinned);
       await this.refresh();
     } catch (error) {
-      this.toast("error", "Could not update the project", errorMessage(error));
+      this.toast("error", t("controller.updateProjectFailed"), errorMessage(error));
     }
   }
 
@@ -2370,7 +2389,7 @@ export class HeliconController {
       }
     } catch (error) {
       this.upsertSession(current);
-      this.toast("error", pinned ? "Could not pin the thread" : "Could not unpin the thread", errorMessage(error));
+      this.toast("error", pinned ? t("controller.pinThreadFailed") : t("controller.unpinThreadFailed"), errorMessage(error));
     }
   }
 
@@ -2456,7 +2475,7 @@ export class HeliconController {
     const run = async (sessionId: string): Promise<boolean> => {
       const thread = this.state.threads[sessionId];
       if (thread?.readOnly) {
-        this.toast("info", "This thread is read-only here", thread.readOnlyReason ?? "Another Muse session has it open.");
+        this.toast("info", t("controller.threadReadOnly"), thread.readOnlyReason ?? t("controller.anotherSessionHasIt"));
         return false;
       }
       const key = `shell:${sessionId}`;
@@ -2469,7 +2488,7 @@ export class HeliconController {
         this.addShellRun(sessionId, await this.client.runShellProxy(sessionId, command));
         return true;
       } catch (error) {
-        this.toast("error", "Command not run", errorMessage(error));
+        this.toast("error", t("controller.commandNotRun"), errorMessage(error));
         return false;
       } finally {
         this.setBusy(key, false);
@@ -2527,7 +2546,7 @@ export class HeliconController {
     const fence = "`".repeat(Math.max(3, ...(run.output.match(/`+/g) ?? []).map((mark) => mark.length + 1)));
     const status = run.exitCode === 0 ? "" : ` (exit ${run.exitCode ?? "unknown"})`;
     const text = `I ran this in the workspace${status}:\n\n${fence}sh\n${run.command}\n${fence}\n\nIts output:\n\n${fence}\n${run.output.trim() || "(no output)"}\n${fence}`;
-    return this.sendToThread(sessionId, text, { displayText: `Shared the output of \`${run.command}\`` }, false);
+    return this.sendToThread(sessionId, text, { displayText: t("controller.sharedOutput", { command: run.command }) }, false);
   }
 
   private async runSlash(typed: string, parsed: ParsedSlash, options: TurnDelivery): Promise<boolean> {
@@ -2545,7 +2564,7 @@ export class HeliconController {
     // Resolve against every built-in, so a thread-only command typed outside a thread gets a useful answer.
     const resolved = resolveSlash(parsed, slashCommands(skills, { inThread: true }), skills);
     if (resolved.kind === "unknown") {
-      this.toast("info", `No command named /${resolved.name}`, "Pick one from the list, or send the text as a prompt from the menu.");
+      this.toast("info", t("controller.noCommandNamed", { name: resolved.name }), t("controller.noCommandNamedBody"));
       return false;
     }
     if (resolved.kind === "skill") {
@@ -2554,7 +2573,7 @@ export class HeliconController {
     const { command, args } = resolved;
     const sessionId = bound ?? (route.kind === "thread" ? route.sessionId : null);
     if (command.needsThread && !sessionId) {
-      this.toast("info", `Open a thread to use /${command.name}`);
+      this.toast("info", t("controller.openThreadToUse", { name: command.name }));
       return false;
     }
     switch (command.action) {
@@ -2575,13 +2594,13 @@ export class HeliconController {
         return this.deliver(INIT_PROMPT, { ...options, displayText: typed });
       case "goal": {
         if (!args) {
-          this.toast("info", "Add the goal after /goal", "For example: /goal get the test suite passing");
+          this.toast("info", t("controller.addGoalAfter"), t("controller.addGoalAfterBody"));
           return false;
         }
         const verb = /^(pause|resume|clear)$/i.exec(args.trim())?.[1]?.toLowerCase() as GoalAction | undefined;
         if (verb) {
           if (!sessionId) {
-            this.toast("info", `Open a thread to ${verb} its goal`);
+            this.toast("info", t("controller.openThreadToGoalVerb", { verb }));
             return false;
           }
           return this.goalAction(sessionId, verb);
@@ -2602,7 +2621,7 @@ export class HeliconController {
         }
         const model = findModel(this.state.models, args, modelDisplayName);
         if (!model) {
-          this.toast("info", `No model named ${args}`, "Type /model to pick from the list.");
+          this.toast("info", t("controller.noModelNamed", { name: args }), t("controller.noModelNamedBody"));
           return false;
         }
         await this.setModel(model.modelId);
@@ -2615,7 +2634,7 @@ export class HeliconController {
         }
         const effort = parseEffort(args);
         if (effort === undefined) {
-          this.toast("info", `Unknown effort level: ${args}`, "Use off, minimal, low, medium, high, xhigh, max or auto.");
+          this.toast("info", t("controller.unknownEffort", { value: args }), t("controller.unknownEffortBody"));
           return false;
         }
         this.setEffort(effort);
@@ -2628,14 +2647,14 @@ export class HeliconController {
         }
         const mode = parseMode(args);
         if (!mode) {
-          this.toast("info", `Unknown permission mode: ${args}`, "Use ask, unlisted, deny or full.");
+          this.toast("info", t("controller.unknownMode", { value: args }), t("controller.unknownModeBody"));
           return false;
         }
         if (mode === "allowAll") {
           // YOLO already owns full access host-wide; opening the confirm dialog here would promise a
           // thread-scoped change setMode itself refuses once the dialog says yes.
           if (this.state.yoloSettings?.enabled === true) {
-            this.toast("info", "YOLO is on", "Switch YOLO off to change permissions.");
+            this.toast("info", t("controller.yoloOn"), t("controller.yoloOnBody"));
             return true;
           }
           // Full access always goes through its confirmation.
@@ -2663,7 +2682,7 @@ export class HeliconController {
       try {
         body = await this.client.skillBody(cwd ?? "", skill.id);
       } catch (error) {
-        this.toast("error", `Could not load /${skill.name}`, errorMessage(error));
+        this.toast("error", t("controller.loadSkillFailed", { name: skill.name }), errorMessage(error));
         return false;
       }
     }
@@ -2679,7 +2698,7 @@ export class HeliconController {
     if (status === "paused" && (await this.goalAction(sessionId, "resume", undefined, { quiet: true }))) {
       return true;
     }
-    return this.sendToThread(sessionId, `Keep working toward the goal: ${objective}`, { displayText: "Keep working on the goal" }, false);
+    return this.sendToThread(sessionId, `Keep working toward the goal: ${objective}`, { displayText: t("controller.keepWorkingOnGoal") }, false);
   }
 
   /**
@@ -2689,7 +2708,7 @@ export class HeliconController {
   private async setGoal(sessionId: string, objective: string, typed: string, options: TurnDelivery): Promise<boolean> {
     const thread = this.state.threads[sessionId];
     if (thread?.readOnly) {
-      this.toast("info", "This thread is read-only here", thread.readOnlyReason ?? "Another Muse session has it open.");
+      this.toast("info", t("controller.threadReadOnly"), thread.readOnlyReason ?? t("controller.anotherSessionHasIt"));
       return false;
     }
     try {
@@ -2699,7 +2718,7 @@ export class HeliconController {
       if (errorKind(error) === "methodNotFound") {
         return this.sendToThread(sessionId, goalPrompt(objective), { ...options, displayText: typed }, false);
       }
-      this.toast("error", "Could not set the goal", errorMessage(error));
+      this.toast("error", t("controller.goalSetFailed"), errorMessage(error));
       return false;
     }
   }
@@ -2718,7 +2737,7 @@ export class HeliconController {
       if (!options.quiet) {
         // Muse refuses a verb the goal's current state does not allow, like pausing one that is already blocked.
         const stale = /invalid_goal_state|missing_goal/.test(errorMessage(error));
-        this.toast(stale ? "info" : "error", GOAL_FAILURES[action], stale ? "The goal changed since this panel last updated. Try again once it catches up." : errorMessage(error));
+        this.toast(stale ? "info" : "error", GOAL_FAILURES[action], stale ? t("controller.goalStale") : errorMessage(error));
       }
       return false;
     } finally {
@@ -2756,7 +2775,7 @@ export class HeliconController {
       await this.client.subagent(sessionId, action, subagentId, body ? { body } : {});
       return true;
     } catch (error) {
-      this.toast("error", "The subagent did not take that", errorMessage(error));
+      this.toast("error", t("controller.subagentRefused"), errorMessage(error));
       return false;
     } finally {
       this.setBusy(key, false);
@@ -2780,7 +2799,7 @@ export class HeliconController {
     } catch (error) {
       // A stale attempt means the child moved on since this card last drew; the next view update redraws it.
       const stale = errorKind(error) === "stale_attempt";
-      this.toast(stale ? "info" : "error", stale ? "That agent already moved on" : "The workflow did not take that", stale ? "Try again once the card updates." : errorMessage(error));
+      this.toast(stale ? "info" : "error", stale ? t("controller.agentMovedOn") : t("controller.workflowRefused"), stale ? t("controller.tryAgainCard") : errorMessage(error));
       return false;
     } finally {
       this.setBusy(key, false);
@@ -2815,13 +2834,13 @@ export class HeliconController {
       const session = await this.client.forkSession(sessionId);
       this.upsertSession(session);
       this.navigate({ kind: "thread", sessionId: session.sessionId });
-      this.toast("success", "Forked into a new thread", "The original thread stays as it was.");
+      this.toast("success", t("controller.forked"), t("controller.forkedBody"));
       return true;
     } catch (error) {
       this.toast(
         "error",
-        "Could not fork the thread",
-        errorKind(error) === "forkBoundaryInvalid" ? "Muse could not find a point in this thread to fork it at." : errorMessage(error),
+        t("controller.forkFailed"),
+        errorKind(error) === "forkBoundaryInvalid" ? t("controller.forkNoPoint") : errorMessage(error),
       );
       return false;
     } finally {
@@ -2853,8 +2872,8 @@ export class HeliconController {
         guarded = false;
         this.toast(
           "error",
-          "The side chat may run tools without asking",
-          `Helicon could not set its permissions, so nothing was sent. Set them in the composer before you send. ${errorMessage(error)}`,
+          t("controller.sideChatUnguarded"),
+          t("controller.sideChatUnguardedBody", { error: errorMessage(error) }),
         );
       }
       this.navigate({ kind: "thread", sessionId: session.sessionId });
@@ -2866,7 +2885,7 @@ export class HeliconController {
       }
       return true;
     } catch (error) {
-      this.toast("error", "Could not open a side chat", errorMessage(error));
+      this.toast("error", t("controller.sideChatFailed"), errorMessage(error));
       return false;
     } finally {
       this.setBusy(key, false);
@@ -2878,14 +2897,14 @@ export class HeliconController {
     try {
       const result = await this.client.compact(sessionId);
       if (result.noop) {
-        const reason = result.reason === "no_compactable_history" ? "There is no earlier history to summarize." : result.reason;
-        this.toast("info", "Nothing to compact yet", reason ? `${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/_/g, " ")}` : undefined);
+        const reason = result.reason === "no_compactable_history" ? t("controller.noEarlierHistory") : result.reason;
+        this.toast("info", t("controller.nothingToCompact"), reason ? `${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/_/g, " ")}` : undefined);
         return false;
       }
-      this.toast("info", "Compacting context", "Muse will summarize earlier turns to free up the context window.");
+      this.toast("info", t("controller.compacting"), t("controller.compactingBody"));
       return true;
     } catch (error) {
-      this.toast("error", "Could not compact the context", errorMessage(error));
+      this.toast("error", t("controller.compactFailed"), errorMessage(error));
       return false;
     }
   }
@@ -2905,7 +2924,7 @@ export class HeliconController {
   ): Promise<boolean> {
     const cwd = this.state.sessions[sessionId]?.cwd ?? null;
     if (!cwd) {
-      this.toast("error", "Could not start a new thread", "That thread's project is not known here.");
+      this.toast("error", t("controller.startNewThreadFailed"), t("controller.projectNotKnown"));
       return false;
     }
     // An image with no words of its own is still a question, so it goes too; with neither, there is
@@ -2939,13 +2958,16 @@ export class HeliconController {
     try {
       await this.client.openFolder(cwd, target);
     } catch (error) {
-      this.toast("error", target === "editor" ? "Could not open VS Code" : "Could not open the folder", errorMessage(error));
+      this.toast("error", target === "editor" ? t("controller.openEditorFailed") : t("controller.openFolderFailed"), errorMessage(error));
     }
   }
 
   // ---------------------------------------------------------------- prefs and chrome
 
   setPrefs(patch: Partial<Prefs>): void {
+    if (patch.language !== undefined) {
+      setLocale(patch.language);
+    }
     this.update((s) => ({ ...s, prefs: { ...s.prefs, ...patch } }));
     if (this.saveHandle === null) {
       this.saveHandle = this.platform.schedule(() => {
@@ -3001,6 +3023,10 @@ export class HeliconController {
 
   setTheme(theme: ThemePref): void {
     this.setPrefs({ theme });
+  }
+
+  setLanguage(language: LanguagePref): void {
+    this.setPrefs({ language });
   }
 
   setCodeTheme(codeTheme: CodeTheme): void {
@@ -3150,12 +3176,12 @@ export class HeliconController {
       return saved.mtimeMs;
     } catch (error) {
       if (errorKind(error) === "fileChanged") {
-        this.toast("error", "This file changed on disk", "Something else saved it since you opened it. Reload to see that change, or overwrite it with yours.", {
-          label: "Overwrite",
+        this.toast("error", t("controller.fileChangedOnDisk"), t("controller.fileChangedOnDiskBody"), {
+          label: t("controller.overwrite"),
           run: () => void this.saveFile(cwd, path, true),
         });
       } else {
-        this.toast("error", "Could not save the file", errorMessage(error));
+        this.toast("error", t("controller.saveFileFailed"), errorMessage(error));
       }
       return null;
     } finally {
@@ -3227,7 +3253,7 @@ export class HeliconController {
     for (const file of files) {
       if (!file.steps) {
         left.push(file.path);
-        lastReason = "Muse changed it in a way Helicon cannot reverse from the record.";
+        lastReason = t("controller.undoUnreversible");
         continue;
       }
       try {
@@ -3240,13 +3266,13 @@ export class HeliconController {
     }
     this.keepChanges(sessionId, done);
     if (left.length === 0) {
-      this.toast("success", done.length === 1 ? "Change undone" : `${done.length} files restored`, "Muse is not told: say so in your next message if it should know.");
+      this.toast("success", done.length === 1 ? t("controller.changeUndone") : t("controller.filesRestored", { count: done.length }), t("controller.undoNotTold"));
       return;
     }
     this.toast(
       "error",
-      done.length > 0 ? `Undid ${done.length}, left ${left.length} as they are` : "Could not undo",
-      left.length === 1 ? lastReason : `${left.slice(0, 3).join(", ")}${left.length > 3 ? ` and ${left.length - 3} more` : ""}: ${lastReason}`,
+      done.length > 0 ? t("controller.undidLeft", { done: done.length, left: left.length }) : t("controller.undoFailed"),
+      left.length === 1 ? lastReason : `${left.slice(0, 3).join(", ")}${left.length > 3 ? t("controller.andMore", { count: left.length - 3 }) : ""}: ${lastReason}`,
     );
   }
 
@@ -3254,7 +3280,7 @@ export class HeliconController {
     try {
       await this.client.openFileExternally(cwd, path);
     } catch (error) {
-      this.toast("error", "Could not open the file", errorMessage(error));
+      this.toast("error", t("controller.openFileFailed"), errorMessage(error));
     }
   }
 

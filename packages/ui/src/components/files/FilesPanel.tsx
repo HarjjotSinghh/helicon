@@ -7,6 +7,7 @@ import { errorKind, errorMessage } from "../../client.js";
 import { basenameOf, dirnameOf, fileKey, fileTarget, formatFileSize, isMarkdownPath, type LineRange } from "../../model/files.js";
 import { DEFAULT_FILES_WIDTH } from "../../model/store.js";
 import type { FileContent, FileEntry } from "../../types.js";
+import { t } from "../../i18n/index.js";
 import { FileLinksContext, Markdown, languageFromPath, type FileLinks } from "../ui/Markdown.js";
 import { Tip } from "../ui/overlays.js";
 import { Button, IconButton, Spinner, cn } from "../ui/primitives.js";
@@ -48,22 +49,22 @@ export function FilesPanel(props: { sessionId: string; cwd: string }) {
   const showTree = !panel || panel.tree || !active;
   const close = (path: string) => {
     const dirty = drafts[fileKey(props.cwd, path)];
-    if (dirty && !window.confirm(`Discard your unsaved changes to ${basenameOf(path)}?`)) {
+    if (dirty && !window.confirm(t("files.discardConfirm", { name: basenameOf(path) }))) {
       return;
     }
     controller.closeFile(props.sessionId, path);
   };
   return (
     <aside
-      aria-label="Files"
+      aria-label={t("files.ariaLabel")}
       className="relative flex h-full shrink-0 flex-col border-l border-line bg-bg"
       style={{ width: `min(${width}px, 70%)` }}
     >
       <ResizeHandle />
       <header data-drag-region {...drag} className="flex h-12 shrink-0 items-center gap-1 border-b border-line pr-2 pl-2">
-        <Tip label={showTree ? "Back to the open file" : "Show files"}>
+        <Tip label={showTree ? t("files.backToOpenFile") : t("files.showFiles")}>
           <IconButton
-            label={showTree ? "Back to the open file" : "Show files"}
+            label={showTree ? t("files.backToOpenFile") : t("files.showFiles")}
             active={showTree}
             disabled={showTree && !active}
             onClick={() => controller.showFileTree(props.sessionId, !showTree)}
@@ -72,7 +73,7 @@ export function FilesPanel(props: { sessionId: string; cwd: string }) {
             <TreeViewIcon size={15} />
           </IconButton>
         </Tip>
-        <div role="tablist" aria-label="Open files" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" {...noDrag}>
+        <div role="tablist" aria-label={t("files.openFiles")} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" {...noDrag}>
           {tabs.map((path) => {
             const selected = path === active && !showTree;
             const dirty = Boolean(drafts[fileKey(props.cwd, path)]);
@@ -97,7 +98,7 @@ export function FilesPanel(props: { sessionId: string; cwd: string }) {
                 </button>
                 <button
                   type="button"
-                  aria-label={dirty ? `${basenameOf(path)} has unsaved changes. Close` : `Close ${basenameOf(path)}`}
+                  aria-label={dirty ? t("files.tabUnsavedClose", { name: basenameOf(path) }) : t("files.tabClose", { name: basenameOf(path) })}
                   onClick={() => close(path)}
                   className="flex size-5 shrink-0 items-center justify-center rounded text-subtle hover:bg-hover hover:text-fg"
                 >
@@ -108,8 +109,8 @@ export function FilesPanel(props: { sessionId: string; cwd: string }) {
             );
           })}
         </div>
-        <Tip label="Close files">
-          <IconButton label="Close files" onClick={() => controller.toggleFiles(false)} {...noDrag}>
+        <Tip label={t("files.closeFiles")}>
+          <IconButton label={t("files.closeFiles")} onClick={() => controller.toggleFiles(false)} {...noDrag}>
             <XIcon size={15} />
           </IconButton>
         </Tip>
@@ -150,7 +151,7 @@ function ResizeHandle() {
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize files"
+      aria-label={t("files.resize")}
       tabIndex={0}
       onPointerDown={onPointerDown}
       onDoubleClick={() => controller.setFilesWidth(DEFAULT_FILES_WIDTH)}
@@ -220,21 +221,21 @@ function FileTree(props: { sessionId: string; cwd: string }) {
                 controller.openFile(props.sessionId, results[0].path);
               }
             }}
-            placeholder="Find a file"
-            aria-label="Find a file"
+            placeholder={t("files.findFile")}
+            aria-label={t("files.findFile")}
             className="min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:text-subtle"
           />
         </label>
-        <Tip label="Refresh">
-          <IconButton size="sm" label="Refresh files" onClick={() => setReload((n) => n + 1)}>
+        <Tip label={t("files.refresh")}>
+          <IconButton size="sm" label={t("files.refreshFiles")} onClick={() => setReload((n) => n + 1)}>
             <ArrowsClockwiseIcon size={13} />
           </IconButton>
         </Tip>
       </div>
-      <div role="tree" aria-label="Project files" className="min-h-0 flex-1 overflow-y-auto px-1 py-1">
+      <div role="tree" aria-label={t("files.projectFiles")} className="min-h-0 flex-1 overflow-y-auto px-1 py-1">
         {results ? (
           results.length === 0 && !searching ? (
-            <p className="px-3 py-6 text-center text-sm text-muted">No files match.</p>
+            <p className="px-3 py-6 text-center text-sm text-muted">{t("files.noMatch")}</p>
           ) : (
             results.map((entry) => (
               <button
@@ -288,12 +289,12 @@ function TreeFolder(props: { sessionId: string; cwd: string; path: string; depth
   if (!entries) {
     return (
       <div className="flex items-center gap-2 py-1 text-xs text-subtle" style={indent}>
-        <Spinner size={10} /> Loading
+        <Spinner size={10} /> {t("files.loading")}
       </div>
     );
   }
   if (entries.length === 0 && props.depth === 0) {
-    return <p className="px-3 py-6 text-center text-sm text-muted">This folder is empty.</p>;
+    return <p className="px-3 py-6 text-center text-sm text-muted">{t("files.emptyFolder")}</p>;
   }
   return (
     <div role="group">
@@ -306,7 +307,7 @@ function TreeFolder(props: { sessionId: string; cwd: string; path: string; depth
       )}
       {truncated ? (
         <p className="py-1 text-2xs text-subtle" style={indent}>
-          More files here than the tree lists. Find one by name above.
+          {t("files.truncated")}
         </p>
       ) : null}
     </div>
@@ -414,7 +415,7 @@ function FileView(props: { sessionId: string; cwd: string; path: string; line: L
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-9 shrink-0 items-center gap-1 border-b border-line pr-1.5 pl-3">
-        <nav aria-label="Path" className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-xs text-subtle">
+        <nav aria-label={t("files.path")} className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-xs text-subtle">
           {crumbs.map((crumb, index) => (
             <span
               key={index}
@@ -427,22 +428,22 @@ function FileView(props: { sessionId: string; cwd: string; path: string; line: L
         </nav>
         {draft ? (
           <Button size="sm" variant="accent" className="h-6 px-2 text-xs" loading={saving} onClick={save}>
-            Save
+            {t("files.save")}
           </Button>
         ) : null}
         {editable ? (
-          <div role="radiogroup" aria-label="View" className="flex items-center rounded-md bg-sunken p-0.5">
-            <ModeButton label="Preview" active={!source} onClick={() => setSource(false)}>
+          <div role="radiogroup" aria-label={t("files.view")} className="flex items-center rounded-md bg-sunken p-0.5">
+            <ModeButton label={t("files.preview")} active={!source} onClick={() => setSource(false)}>
               <EyeIcon size={13} />
             </ModeButton>
-            <ModeButton label="Source" active={source} onClick={() => setSource(true)}>
+            <ModeButton label={t("files.source")} active={source} onClick={() => setSource(true)}>
               <CodeIcon size={13} />
             </ModeButton>
           </div>
         ) : null}
         {file && file.kind !== "text" && file.kind !== "markdown" ? (
-          <Tip label="Open in the default app">
-            <IconButton size="sm" label="Open in the default app" onClick={() => void controller.openFileExternally(props.cwd, props.path)}>
+          <Tip label={t("files.openDefaultApp")}>
+            <IconButton size="sm" label={t("files.openDefaultApp")} onClick={() => void controller.openFileExternally(props.cwd, props.path)}>
               <ArrowSquareOutIcon size={13} />
             </IconButton>
           </Tip>
@@ -451,7 +452,7 @@ function FileView(props: { sessionId: string; cwd: string; path: string; line: L
       <div className="min-h-0 flex-1 overflow-auto">
         {error ? (
           <FileProblem
-            title={error.kind === null && /does not exist/.test(error.message) ? "This file is not there" : "Could not open this file"}
+            title={error.kind === null && /does not exist/.test(error.message) ? t("files.notThere") : t("files.couldNotOpen")}
             detail={error.message}
             onRetry={() =>
               controller.store.set((s) => ({
@@ -462,7 +463,7 @@ function FileView(props: { sessionId: string; cwd: string; path: string; line: L
           />
         ) : !file ? (
           <div className="flex h-32 items-center justify-center gap-2 text-sm text-muted">
-            <Spinner size={13} /> Opening
+            <Spinner size={13} /> {t("files.opening")}
           </div>
         ) : (
           <FileBody
@@ -508,7 +509,7 @@ function FileProblem(props: { title: string; detail: string; onRetry?: () => voi
       <p className="max-w-[46ch] text-xs text-pretty text-muted">{props.detail}</p>
       {props.onRetry ? (
         <Button size="sm" variant="ghost" onClick={props.onRetry}>
-          <ArrowsClockwiseIcon size={13} /> Try again
+          <ArrowsClockwiseIcon size={13} /> {t("files.tryAgain")}
         </Button>
       ) : null}
     </div>
@@ -570,8 +571,8 @@ function FileBody(props: {
     default:
       return (
         <FileProblem
-          title="No preview for this file"
-          detail={`${file.name} is a ${formatFileSize(file.size)} binary file. Open it in the app your system uses for it.`}
+          title={t("files.noPreview")}
+          detail={t("files.binaryDetail", { name: file.name, size: formatFileSize(file.size) })}
         />
       );
   }
@@ -622,14 +623,14 @@ function SourceView(props: { text: string; path: string; line: LineRange | null;
           aria-pressed={wrap}
           className="rounded bg-sunken/90 px-1.5 py-0.5 text-2xs text-subtle backdrop-blur hover:text-fg"
         >
-          {wrap ? "No wrap" : "Wrap"}
+          {wrap ? t("files.noWrap") : t("files.wrap")}
         </button>
       </div>
       <pre className="-mt-6 overflow-x-auto pt-1 pb-6">
         <code ref={ref} className={cn("file-code block font-mono", wrap && "wrap")} dangerouslySetInnerHTML={{ __html: html }} />
       </pre>
       {props.truncated ? (
-        <p className="border-t border-line px-4 py-2 text-xs text-subtle">This file is large, so only its start is shown.</p>
+        <p className="border-t border-line px-4 py-2 text-xs text-subtle">{t("files.truncatedStart")}</p>
       ) : null}
     </div>
   );
@@ -659,7 +660,7 @@ function SourceEditor(props: { value: string; onChange: (value: string) => void;
       onChange={(event) => props.onChange(event.target.value)}
       onKeyDown={onKeyDown}
       spellCheck={false}
-      aria-label="Markdown source"
+      aria-label={t("files.markdownSource")}
       className="block h-full min-h-full w-full resize-none bg-bg px-5 py-4 font-mono text-[12.5px] leading-[1.6] text-fg outline-none"
     />
   );

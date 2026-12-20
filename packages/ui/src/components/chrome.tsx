@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useApp, useController } from "../app/context.js";
 import { usePanel } from "../app/panel.js";
 import { CaptionSpacer, useOverlayDragProps, useTitlebarOverlay } from "../app/frame.js";
+import { t } from "../i18n/index.js";
 import { Tip } from "./ui/overlays.js";
 import { IconButton, MOD, cn } from "./ui/primitives.js";
 
@@ -14,8 +15,8 @@ export function SidebarToggle() {
     return null;
   }
   return (
-    <Tip label="Show sidebar" shortcut={[MOD, "B"]}>
-      <IconButton label="Show sidebar" onClick={() => controller.toggleSidebar()}>
+    <Tip label={t("chrome.showSidebar")} shortcut={[MOD, "B"]}>
+      <IconButton label={t("chrome.showSidebar")} onClick={() => controller.toggleSidebar()}>
         <SidebarSimpleIcon size={16} />
       </IconButton>
     </Tip>

@@ -1,5 +1,6 @@
 import type { ContextUsage, ModelOption, MspItem } from "../types.js";
 import { HIDDEN_KINDS, type CallUsage, type ThreadFold, type TurnInfo } from "./fold.js";
+import { t as tr, type MsgKey } from "../i18n/index.js";
 import { diffStats, extractDiff, formatCompactTokens, formatTokensPerSecond, modelDisplayName } from "./format.js";
 
 /**
@@ -29,13 +30,13 @@ export interface ContextBreakdown {
   free: number | null;
 }
 
-const SLICE_LABELS: Record<SliceKey, string> = {
-  prompts: "Your messages",
-  replies: "Muse's replies",
-  tools: "Tool calls and results",
-  subagents: "Subagent results",
-  summary: "Compacted summary",
-  system: "System prompt and tools",
+const SLICE_LABELS: Record<SliceKey, MsgKey> = {
+  prompts: "usage.slicePrompts",
+  replies: "usage.sliceReplies",
+  tools: "usage.sliceTools",
+  subagents: "usage.sliceSubagents",
+  summary: "usage.sliceSummary",
+  system: "usage.sliceSystem",
 };
 
 function estimate(text: string | null | undefined): number {
@@ -116,14 +117,14 @@ export function contextBreakdown(fold: ThreadFold, models: readonly ModelOption[
   for (const key of ["prompts", "replies", "tools", "subagents", "summary"] as const) {
     const tokens = Math.round(raw[key] * scale);
     if (tokens > 0) {
-      slices.push({ key, label: SLICE_LABELS[key], tokens });
+      slices.push({ key, label: tr(SLICE_LABELS[key]), tokens });
       explained += tokens;
     }
   }
   // Whatever the thread's text does not explain is the system prompt, tool definitions and memory.
   const system = Math.max(0, used - explained);
   if (system > 0) {
-    slices.push({ key: "system", label: SLICE_LABELS.system, tokens: system });
+    slices.push({ key: "system", label: tr(SLICE_LABELS.system), tokens: system });
   }
   const window = usage.windowTokens ?? null;
   return { used, window, pressure: usage.pressure, slices, free: window === null ? null : Math.max(0, window - used) };
@@ -378,14 +379,14 @@ export function sessionUsage(fold: ThreadFold, models: readonly ModelOption[]): 
         removed += stats.removed;
         files.add(diff.path ?? item.itemId);
       }
-      const name = item.tool ?? "tool";
+      const name = item.tool ?? tr("usage.tool");
       const entry = tools.get(name) ?? { tool: name, calls: 0, tokens: 0 };
       entry.calls += 1;
       entry.tokens += estimate(item.args) + estimate(item.visibleOutput);
       tools.set(name, entry);
     } else if (item.kind === "subagent" && item.usage) {
       const tokens = (item.usage.inputTokens ?? 0) + (item.usage.outputTokens ?? 0);
-      subagents.push({ itemId: item.itemId, label: item.role ?? item.objective ?? "Subagent", tokens });
+      subagents.push({ itemId: item.itemId, label: item.role ?? item.objective ?? tr("usage.subagent"), tokens });
     } else if (item.kind === "compaction" && item.status !== "inProgress") {
       compactions.push({
         itemId: item.itemId,
@@ -522,14 +523,14 @@ export function sessionTelemetry(fold: ThreadFold, truncated = false): SessionTe
 /** The time pill's label: `3 turns · 8 steps · 62 tok/s`, the speed left off when nothing timed. */
 export function timePillLabel(t: SessionTelemetry): string {
   const speed = t.tokensPerSecond === null ? "" : ` · ${formatTokensPerSecond(t.tokensPerSecond)}`;
-  const turns = `${t.turns} ${t.turns === 1 ? "turn" : "turns"}`;
-  const steps = `${t.steps} ${t.steps === 1 ? "step" : "steps"}`;
-  return `${t.partial ? "Partial · " : ""}${turns} · ${steps}${speed}`;
+  const turns = tr(t.turns === 1 ? "usage.turn.one" : "usage.turn.other", { count: t.turns });
+  const steps = tr(t.steps === 1 ? "usage.step.one" : "usage.step.other", { count: t.steps });
+  return `${t.partial ? `${tr("usage.partial")} · ` : ""}${turns} · ${steps}${speed}`;
 }
 
 /** The usage pill's label: `252K tok · Cache hit 87%`, the cache left off before any prompt tokens. */
 export function usagePillLabel(t: SessionTelemetry): string {
   const total = formatCompactTokens(t.totalTokens).toUpperCase();
-  const hit = t.partial || t.cacheHitPct === null ? "" : ` · Cache hit ${t.cacheHitPct}%`;
+  const hit = t.partial || t.cacheHitPct === null ? "" : ` · ${tr("usage.cacheHit", { pct: t.cacheHitPct })}`;
   return `${total}${t.totalsComplete ? "" : "+"} tok${hit}`;
 }

@@ -1,4 +1,5 @@
 export * from "./types.js";
+export { t, getLocale, setLocale, LOCALES, type Locale, type MsgKey } from "./i18n/index.js";
 export * from "./client.js";
 export * from "./model/fold.js";
 export * from "./model/status.js";

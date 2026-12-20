@@ -11,6 +11,7 @@ import { CopyButton } from "../ui/Markdown.js";
 import { Menu, MenuContent, MenuItem, MenuOption, MenuRadioGroup, MenuSeparator, MenuTrigger } from "../ui/overlays.js";
 import { Button, Logo, Spinner, cn } from "../ui/primitives.js";
 import { FolderArt } from "./FolderArt.js";
+import { t } from "../../i18n/index.js";
 
 const DISPLAY = "font-display text-[2.125rem] leading-[1.15] font-normal tracking-[-0.015em] text-fg text-balance";
 
@@ -46,7 +47,7 @@ export function NewThread(props: { cwd: string | null }) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col justify-center px-6 pt-6 pb-[12vh]">
           <h1 className={DISPLAY}>
-            Start a thread in <ProjectSwitcher project={project} projects={projects} />
+            {t("home.startThreadIn")} <ProjectSwitcher project={project} projects={projects} />
           </h1>
           <div className="mt-7">
             <Composer sessionId={null} cwd={project.cwd} running={false} readOnly={false} variant="home" autoFocus />
@@ -56,8 +57,8 @@ export function NewThread(props: { cwd: string | null }) {
           <SignInCard className="mt-4" />
           {nearCap ? <p className="mt-2 text-xs text-muted">{nearCap}</p> : null}
           {recent.length > 0 ? (
-            <section className="mt-12" aria-label={`Recent threads in ${project.displayName}`}>
-              <h2 className="px-2 text-xs font-medium text-subtle">Recent in {project.displayName}</h2>
+            <section className="mt-12" aria-label={t("home.recentThreadsIn", { name: project.displayName })}>
+              <h2 className="px-2 text-xs font-medium text-subtle">{t("home.recentIn", { name: project.displayName })}</h2>
               <ul className="mt-1.5 flex flex-col">
                 {recent.map((session) => (
                   <li key={session.sessionId}>
@@ -100,7 +101,7 @@ function nearCapHint(
   const candidates: { id: string | null; name: string; percent: number }[] = [];
   const loginPercent = planView(planUsage, now)?.rows[0]?.percent;
   if (loginPercent !== undefined) {
-    candidates.push({ id: null, name: "Default login", percent: loginPercent });
+    candidates.push({ id: null, name: t("home.defaultLogin"), percent: loginPercent });
   }
   for (const account of accounts) {
     const percent = planView(planUsageByAccount[account.id], now)?.rows[0]?.percent;
@@ -124,7 +125,7 @@ function nearCapHint(
   if (high.percent - low.percent < 25) {
     return null;
   }
-  return `${high.name} is at ${high.percent}%. ${low.name} has more room, at ${low.percent}%.`;
+  return t("home.nearCapHint", { high: high.name, highPercent: high.percent, low: low.name, lowPercent: low.percent });
 }
 
 function ProjectSwitcher(props: { project: ProjectView; projects: ProjectView[] }) {
@@ -157,7 +158,7 @@ function ProjectSwitcher(props: { project: ProjectView; projects: ProjectView[] 
         </MenuRadioGroup>
         <MenuSeparator />
         <MenuItem icon={<FolderPlusIcon size={14} />} onSelect={() => controller.setAddProjectOpen(true)}>
-          Add project
+          {t("home.addProject")}
         </MenuItem>
       </MenuContent>
     </Menu>
@@ -180,16 +181,15 @@ export function Welcome() {
       <TopBar />
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-6 pb-[10vh]">
         <div className="w-full max-w-[540px]">
-          <FolderArt label="Add your first project" onActivate={() => input.current?.focus()} />
-          <h1 className={cn(DISPLAY, "mt-8")}>Welcome to Helicon</h1>
+          <FolderArt label={t("home.addFirstProject")} onActivate={() => input.current?.focus()} />
+          <h1 className={cn(DISPLAY, "mt-8")}>{t("home.welcome")}</h1>
           <p className="mt-3 text-md leading-relaxed text-pretty text-muted">
-            Point Muse at a project and start a thread. Threads live in the sidebar, grouped by project, and tell you when
-            they need you.
+            {t("home.welcomeBody")}
           </p>
           <form className="mt-8 flex gap-2" onSubmit={submit}>
             <input
               ref={input}
-              aria-label="Project folder path"
+              aria-label={t("home.projectFolderPath")}
               value={path}
               spellCheck={false}
               autoComplete="off"
@@ -199,16 +199,16 @@ export function Welcome() {
               className="h-10 min-w-0 flex-1 rounded-lg bg-raised px-3 font-mono text-base text-fg shadow-[0_0_0_1px_var(--border-strong)] outline-none focus-visible:shadow-[0_0_0_2px_var(--accent)] focus-visible:outline-none sm:text-sm"
             />
             <Button variant="primary" type="submit" className="h-10 px-4" loading={busy} disabled={!path.trim()}>
-              Add project
+              {t("home.addProject")}
             </Button>
           </form>
           <p className="mt-3 flex items-center gap-2 text-xs text-subtle">
             {discovering ? (
               <>
-                <Spinner size={10} /> Checking Muse for threads you started in the terminal
+                <Spinner size={10} /> {t("home.checkingMuse")}
               </>
             ) : (
-              "Threads you start from the Muse terminal show up here on their own."
+              t("home.terminalThreadsHint")
             )}
           </p>
           <SignInCard className="mt-6" />
@@ -250,23 +250,22 @@ export function SignInCard(props: { className?: string }) {
   return (
     <section
       role="status"
-      aria-label="Sign in to Muse"
+      aria-label={t("home.signInToMuse")}
       className={cn("rounded-xl bg-raised p-3.5 shadow-[0_0_0_1px_var(--border)]", props.className)}
     >
-      <p className="text-sm font-medium text-fg">Sign in to Muse</p>
+      <p className="text-sm font-medium text-fg">{t("home.signInToMuse")}</p>
       <p className="mt-1 text-sm leading-relaxed text-pretty text-muted">
-        Muse is installed but not signed in yet, so prompts will fail. Run this once in a terminal. You need a Muse Code
-        plan or pay-as-you-go billing.
+        {t("home.signInBody")}
       </p>
       <div className="mt-2.5 flex items-center gap-2 rounded-lg bg-sunken py-1 pr-1 pl-3 font-mono text-xs text-fg shadow-[0_0_0_1px_var(--border)]">
         <span className="min-w-0 flex-1 truncate">muse login</span>
-        <CopyButton text="muse login" label="Copy command" />
+        <CopyButton text="muse login" label={t("home.copyCommand")} />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button variant="secondary" size="sm" onClick={check} loading={checking}>
-          <ArrowsClockwiseIcon size={13} /> Check again
+          <ArrowsClockwiseIcon size={13} /> {t("home.checkAgain")}
         </Button>
-        <HelpLink href={MUSE_HELP_URL}>More fixes</HelpLink>
+        <HelpLink href={MUSE_HELP_URL}>{t("home.moreFixes")}</HelpLink>
       </div>
     </section>
   );
@@ -288,37 +287,37 @@ export function Onboarding(props: { compact?: boolean }) {
     // Muse runs natively on Windows now, so a new setup needs no WSL at all.
     steps.push({
       ok: env.museFound,
-      title: "Muse for Windows",
+      title: t("home.museForWindows"),
       detail: env.museFound
-        ? `Found at ${env.musePath}.`
-        : "Install Muse from PowerShell. No WSL needed. Already use Muse inside WSL? Set WSL up and Helicon uses it there.",
+        ? t("home.foundAt", { path: env.musePath })
+        : t("home.installMuseWindows"),
       command: env.museFound ? undefined : install,
     });
   } else if (windows) {
-    steps.push({ ok: true, title: "WSL2 with a Linux distro", detail: `Using ${env.defaultDistro ?? "your default distro"}.` });
+    steps.push({ ok: true, title: t("home.wsl2Distro"), detail: t("home.usingDistro", { distro: env.defaultDistro ?? t("home.yourDefaultDistro") }) });
     steps.push({
       ok: env.museFound,
-      title: "The Muse CLI",
+      title: t("home.museCli"),
       detail: env.museFound
-        ? `Found at ${env.musePath}.`
-        : `Install Muse for Windows from PowerShell (no WSL needed), or install it inside ${env.defaultDistro ?? "your WSL distro"}.`,
+        ? t("home.foundAt", { path: env.musePath })
+        : t("home.installMuseWindowsOrWsl", { distro: env.defaultDistro ?? t("home.yourWslDistro") }),
       command: env.museFound ? undefined : install,
     });
   } else {
     steps.push({
       ok: env.museFound,
-      title: "The Muse CLI",
+      title: t("home.museCli"),
       detail: env.museFound
-        ? `Found at ${env.musePath}.`
-        : "Not found on this computer. Install it in Terminal, then click Check again. Already installed? Helicon looks in /opt/homebrew/bin, /usr/local/bin and ~/.local/bin.",
+        ? t("home.foundAt", { path: env.musePath })
+        : t("home.museNotFound"),
       command: env.museFound ? undefined : INSTALL_POSIX,
     });
   }
   steps.push({
     ok: null,
-    title: "Signed in to Muse",
+    title: t("home.signedInToMuse"),
     detail:
-      "Run this once in a terminal. Muse Code needs a Meta sign-in or a Model API key, and a subscription plan or pay-per-token billing. Helicon uses your own login and never sees your credentials.",
+      t("home.signedInDetail"),
     command: "muse login",
   });
   return (
@@ -326,10 +325,10 @@ export function Onboarding(props: { compact?: boolean }) {
       <div className="w-full max-w-[560px]">
         {compact ? null : <Logo size={40} />}
         <h1 className={compact ? "text-lg font-medium text-fg text-balance" : cn(DISPLAY, "mt-7")}>
-          {compact ? "Set up Muse Code to use this panel" : "Set up Muse"}
+          {compact ? t("home.setupMuseCodePanel") : t("home.setupMuse")}
         </h1>
         <p className={cn("leading-relaxed text-muted", compact ? "mt-2 text-sm" : "mt-3 text-md")}>
-          Helicon drives the Muse Code CLI on this computer. Finish these steps, then check again.
+          {t("home.setupIntro")}
         </p>
         <ol className={cn("flex flex-col gap-2.5", compact ? "mt-5" : "mt-8")}>
           {steps.map((step, index) => (
@@ -339,7 +338,7 @@ export function Onboarding(props: { compact?: boolean }) {
                   "flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
                   step.ok === true ? "bg-ok text-[oklch(0.99_0_0)]" : step.ok === false ? "bg-warn-soft text-warn-text" : "bg-active text-muted",
                 )}
-                aria-label={step.ok === true ? "Done" : step.ok === false ? "Needs attention" : "Check yourself"}
+                aria-label={step.ok === true ? t("home.stepDone") : step.ok === false ? t("home.stepNeedsAttention") : t("home.stepCheckYourself")}
               >
                 {step.ok === true ? <CheckIcon size={13} /> : index + 1}
               </span>
@@ -349,7 +348,7 @@ export function Onboarding(props: { compact?: boolean }) {
                 {step.command ? (
                   <div className="mt-2.5 flex items-center gap-2 rounded-lg bg-sunken py-1 pr-1 pl-3 font-mono text-xs text-fg shadow-[0_0_0_1px_var(--border)]">
                     <span className="min-w-0 flex-1 truncate">{step.command}</span>
-                    <CopyButton text={step.command} label="Copy command" />
+                    <CopyButton text={step.command} label={t("home.copyCommand")} />
                   </div>
                 ) : null}
               </div>
@@ -358,9 +357,9 @@ export function Onboarding(props: { compact?: boolean }) {
         </ol>
         <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
           <Button variant="primary" onClick={() => controller.retryBoot()} loading={checking}>
-            <ArrowsClockwiseIcon size={14} /> Check again
+            <ArrowsClockwiseIcon size={14} /> {t("home.checkAgain")}
           </Button>
-          <HelpLink href={MUSE_HELP_URL}>Installed but not found? Read the fix</HelpLink>
+          <HelpLink href={MUSE_HELP_URL}>{t("home.installedNotFound")}</HelpLink>
         </div>
       </div>
     </div>
@@ -394,24 +393,23 @@ export function HostErrorCard(props: { className?: string }) {
   return (
     <section
       role="alert"
-      aria-label="Muse could not start"
+      aria-label={t("home.museCouldNotStart")}
       className={cn("rounded-xl bg-raised p-3.5 shadow-[0_0_0_1px_var(--border)]", props.className)}
     >
-      <p className="text-sm font-medium text-fg">Muse could not start</p>
+      <p className="text-sm font-medium text-fg">{t("home.museCouldNotStart")}</p>
       <p className="mt-1 text-sm leading-relaxed text-pretty text-muted">
-        This usually means the muse CLI isn't signed in, or the account has no Muse Code plan. Run this in a terminal,
-        then try again.
+        {t("home.hostErrorBody")}
       </p>
       <div className="mt-2.5 flex items-center gap-2 rounded-lg bg-sunken py-1 pr-1 pl-3 font-mono text-xs text-fg shadow-[0_0_0_1px_var(--border)]">
         <span className="min-w-0 flex-1 truncate">muse login</span>
-        <CopyButton text="muse login" label="Copy command" />
+        <CopyButton text="muse login" label={t("home.copyCommand")} />
       </div>
       <p className="mt-2 text-xs break-words text-subtle">{hostError}</p>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button variant="secondary" size="sm" onClick={() => controller.dismissHostError()}>
-          <ArrowsClockwiseIcon size={13} /> Try again
+          <ArrowsClockwiseIcon size={13} /> {t("home.tryAgain")}
         </Button>
-        <HelpLink href={MUSE_HELP_URL}>More fixes</HelpLink>
+        <HelpLink href={MUSE_HELP_URL}>{t("home.moreFixes")}</HelpLink>
       </div>
     </section>
   );
@@ -423,7 +421,7 @@ export function BootScreen() {
       <div className="flex flex-col items-center gap-5">
         <Logo size={36} />
         <span className="flex items-center gap-2 text-sm text-subtle">
-          <Spinner size={12} /> Starting Helicon
+          <Spinner size={12} /> {t("home.starting")}
         </span>
       </div>
     </div>
@@ -440,14 +438,14 @@ export function BootError(props: { compact?: boolean }) {
       <div className="w-full max-w-[480px]">
         {compact ? null : <Logo size={36} />}
         <h1 className={compact ? "text-lg font-medium text-fg text-balance" : cn(DISPLAY, "mt-6 text-3xl")}>
-          Helicon could not reach its server
+          {t("home.bootErrorTitle")}
         </h1>
-        <p className="mt-3 text-sm break-words text-muted">{message ?? "The local Helicon server did not answer."}</p>
+        <p className="mt-3 text-sm break-words text-muted">{message ?? t("home.bootErrorFallback")}</p>
         <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
           <Button variant="primary" onClick={() => controller.retryBoot()}>
-            <ArrowsClockwiseIcon size={14} /> Try again
+            <ArrowsClockwiseIcon size={14} /> {t("home.tryAgain")}
           </Button>
-          <HelpLink href={REPORT_URL}>Report a problem</HelpLink>
+          <HelpLink href={REPORT_URL}>{t("home.reportProblem")}</HelpLink>
         </div>
       </div>
     </div>
