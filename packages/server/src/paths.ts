@@ -33,6 +33,11 @@ function trimTrailing(path: string): string {
   return path === "/" ? path : path.replace(/\/+$/, "");
 }
 
+/** A Windows drive as WSL mounts it, `/mnt/d` or anything under it. */
+export function isDriveMount(path: string): boolean {
+  return /^\/mnt\/[A-Za-z](\/|$)/.test(path);
+}
+
 export function resolveUserPath(input: string, ctx: PathContext): ResolvedPath {
   let value = input.trim();
   if (!value) {
