@@ -1,7 +1,7 @@
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -502,6 +502,232 @@ describe("HeliconServer", () => {
     const script = ran[0]!.args.at(-1)!;
     assert.ok(script.startsWith("Set-Location -LiteralPath 'D:\\work\\it''s here'"), script);
     assert.ok(script.endsWith("\nGet-ChildItem"));
+  });
+
+  describe("a project inside WSL while Muse runs natively on Windows", () => {
+    const NATIVE = "C:\\Users\\ada\\AppData\\Local\\Programs\\muse\\muse-bin-1.3.0-R1.exe";
+    const LINUX = "/home/dev/.local/bin/muse";
+    const TITLE = JSON.stringify({
+      payload_type: "run.terminal.completed",
+      payload: { kind: "run_terminal", terminal: "completed", text: "Fix login redirect" },
+    });
+
+    /** Windows with native Muse, and a WSL whose distro has Muse at `wsl.muse` (none when null). */
+    async function windows(extra: Partial<ConstructorParameters<typeof HeliconServer>[0]> = {}) {
+      const native = new FakeConnection();
+      const linux = new FakeConnection();
+      native.replies.set("session/start", { session: { sessionId: "win-1" } });
+      linux.replies.set("session/start", { session: { sessionId: "wsl-1" } });
+      const probe: FactoryProbe = { targets: [], exits: [] };
+      const ran: string[][] = [];
+      const wsl = { installed: true, muse: LINUX as string | null };
+      const { base } = await start(native, {
+        platform: "win32",
+        musePath: undefined,
+        findNativeMuse: () => ({ binary: NATIVE, dir: "C:\\Users\\ada\\AppData\\Local\\Programs\\muse", version: "1.3.0-R1", launcher: null }),
+        hostFactory: (target) => fakeFactory(target.command === "wsl" ? linux : native, probe)(target),
+        exec: async (command, args) => {
+          ran.push([command, ...args]);
+          if (command === "wsl" && args[0] === "-l") {
+            return wsl.installed
+              ? { stdout: "  NAME      STATE    VERSION\n* Debian    Running  2\n  Ubuntu    Stopped  2\n", exitCode: 0 }
+              : { stdout: "", exitCode: 1 };
+          }
+          if (args.at(-1) === "command -v muse") {
+            return wsl.muse ? { stdout: `${wsl.muse}\n`, exitCode: 0 } : { stdout: "", exitCode: 1 };
+          }
+          if (args.includes("skills")) {
+            return { stdout: JSON.stringify({ skills: [{ id: "user:x", name: "x", path: "/home/dev/.muse/x/SKILL.md" }] }), exitCode: 0 };
+          }
+          return { stdout: args.includes("exec") ? TITLE : "Do the thing.", exitCode: 0 };
+        },
+        ...extra,
+      });
+      return { base, native, linux, probe, ran, wsl };
+    }
+
+    const hostKeys = async (base: string) => (await get(base, "/api/health")).hosts.map((h: { key: string }) => h.key);
+
+    it("runs it through WSL in the folder itself, beside the native host", async () => {
+      const { base, native, linux, probe } = await windows();
+
+      const created = await send(base, "/api/sessions", { cwd: "/home/dev/proj" });
+      assert.equal(created.status, 200, JSON.stringify(created.json));
+      assert.equal(linux.calls.find((c) => c.method === "session/start")?.params?.["workspaceRoot"], "/home/dev/proj");
+      assert.equal(probe.targets.length, 1);
+      const target = probe.targets[0]!;
+      assert.equal(target.command, "wsl");
+      assert.deepEqual(target.args.slice(0, 5), ["-d", "Debian", "-e", "sh", "-c"]);
+      assert.deepEqual(target.args.slice(6), ["sh", "/home/dev/proj", LINUX, "serve", "--contributor-mode", "off"]);
+      assert.notEqual(target.cwd, process.cwd(), "never Helicon's own folder");
+
+      const other = await send(base, "/api/sessions", { cwd: "/mnt/c/proj" });
+      assert.equal(other.status, 200);
+      assert.equal(probe.targets[1]?.command, NATIVE, "a mounted Windows drive still runs natively");
+      assert.equal(probe.targets[1]?.cwd, "C:\\proj");
+      assert.equal(native.calls.find((c) => c.method === "session/start")?.params?.["workspaceRoot"], "C:\\proj");
+      assert.deepEqual(await hostKeys(base), ["default::/home/dev/proj", "default::C:\\proj"]);
+    });
+
+    it("starts native Muse at the root of a mounted drive, not in Helicon's folder", async () => {
+      const { base, native, probe } = await windows();
+      assert.equal((await send(base, "/api/sessions", { cwd: "/mnt/c" })).status, 200);
+      assert.equal(probe.targets[0]?.command, NATIVE);
+      assert.equal(probe.targets[0]?.cwd, "C:\\");
+      assert.equal(native.calls.find((c) => c.method === "session/start")?.params?.["workspaceRoot"], "C:\\");
+      assert.deepEqual(await hostKeys(base), ["default::C:\\"]);
+    });
+
+    it("says Muse is missing in the distro and starts nothing, until it is installed", async () => {
+      const { base, native, probe, wsl } = await windows();
+      wsl.muse = null;
+      const refused = await send(base, "/api/sessions", { cwd: "/home/dev/proj" });
+      assert.equal(refused.status, 503);
+      assert.match(refused.json.error, /Muse is not installed in the WSL distro Debian/);
+      assert.match(refused.json.error, /\/home\/dev\/proj/);
+      assert.equal(probe.targets.length, 0, "no host starts anywhere");
+      const added = await send(base, "/api/projects", { cwd: "/home/dev/proj" });
+      assert.match(added.json.warning, /Muse is not installed in the WSL distro Debian/);
+      assert.equal(probe.targets.length, 0);
+      assert.equal(native.calls.length + native.requests.length, 0);
+
+      wsl.muse = LINUX;
+      assert.equal((await send(base, "/api/sessions", { cwd: "/home/dev/proj" })).status, 200, "installing it is noticed at once");
+    });
+
+    it("says WSL is not available when it is not", async () => {
+      const { base, probe, wsl } = await windows();
+      wsl.installed = false;
+      const refused = await send(base, "/api/sessions", { cwd: "/home/dev/proj" });
+      assert.equal(refused.status, 503);
+      assert.match(refused.json.error, /WSL is not available/);
+      assert.equal(probe.targets.length, 0);
+
+      const pinned = await windows({ distro: "Ubuntu" });
+      pinned.wsl.installed = false;
+      assert.match((await send(pinned.base, "/api/sessions", { cwd: "/home/dev/proj" })).json.error, /WSL is not available/);
+      assert.equal(pinned.probe.targets.length, 0);
+    });
+
+    it("uses the pinned distro, and names a Linux folder that is gone", async () => {
+      const targets: ServeTarget[] = [];
+      const { base } = await windows({
+        distro: "Ubuntu",
+        hostFactory: (target) => {
+          targets.push(target);
+          return {
+            start: async () => {
+              throw new Error("write EPIPE");
+            },
+            connection: new FakeConnection() as never,
+            close: async () => ({ code: 0, signal: null }),
+            onExit: () => {},
+          };
+        },
+      });
+      const gone = await send(base, "/api/sessions", { cwd: "/home/dev/gone" });
+      assert.equal(gone.status, 409);
+      assert.match(gone.json.error, /\/home\/dev\/gone no longer exists/);
+      assert.deepEqual(targets[0]?.args.slice(0, 3), ["-d", "Ubuntu", "-e"]);
+    });
+
+    it("lists, reopens and forks its threads on the WSL host", async () => {
+      const { base, native, linux, probe } = await windows();
+      linux.replies.set("session/list", { sessions: [{ sessionId: "cli-1", workspaceRoot: "/home/dev/proj" }], nextCursor: null });
+      linux.replies.set("session/resume", { session: { sessionId: "cli-1", workspaceRoot: "/home/dev/proj" } });
+      linux.replies.set("session/fork", { session: { sessionId: "cli-2" } });
+      const found = await send(base, "/api/discover", { cwd: "/home/dev/proj" });
+      assert.deepEqual(found.json.sessions.map((s: { cwd: string }) => s.cwd), ["/home/dev/proj"]);
+      assert.equal(linux.requests.find((c) => c.method === "session/list")?.params?.["workspaceRoot"], "/home/dev/proj");
+
+      assert.equal((await send(base, "/api/sessions/cli-1/resume")).status, 200);
+      assert.ok(linux.calls.some((c) => c.method === "session/resume" && c.params?.["sessionId"] === "cli-1"));
+      const forked = await send(base, "/api/sessions/cli-1/fork");
+      assert.equal(forked.status, 200, JSON.stringify(forked.json));
+      assert.equal(forked.json.session.cwd, "/home/dev/proj");
+      assert.equal(probe.targets.length, 1, "one WSL host serves them all");
+      assert.equal(native.calls.length + native.requests.length, 0, "native Muse is never asked");
+    });
+
+    it("runs ! commands, skills and title calls in WSL too", async () => {
+      const shells: string[][] = [];
+      const { base, linux, ran } = await windows({
+        shellRunner: async (command, args) => {
+          shells.push([command, ...args]);
+          return { output: "ok\n", exitCode: 0, truncated: false };
+        },
+      });
+      await send(base, "/api/sessions", { cwd: "/home/dev/proj" });
+
+      assert.equal((await send(base, "/api/sessions/wsl-1/shell-proxy", { command: "pwd" })).status, 200);
+      assert.deepEqual(shells[0]?.slice(0, 5), ["wsl", "-d", "Debian", "-e", "sh"]);
+      assert.deepEqual(shells[0]?.slice(-2), ["/home/dev/proj", "pwd"]);
+
+      const q = `cwd=${encodeURIComponent("/home/dev/proj")}`;
+      assert.equal((await get(base, `/api/slash?${q}`)).skills.length, 1);
+      assert.deepEqual(ran.find((r) => r.includes("skills")), [
+        "wsl", "-d", "Debian", "-e", LINUX, "skills", "list", "--json", "--workspace", "/home/dev/proj",
+      ]);
+      const body = await fetch(`${base}/api/slash/skill?${q}&id=${encodeURIComponent("user:x")}`);
+      assert.equal(body.status, 200);
+      assert.deepEqual(ran.at(-1)?.slice(0, 5), ["wsl", "-d", "Debian", "-e", "sh"]);
+
+      linux.notify("item/completed", {
+        sessionId: "wsl-1",
+        item: { itemId: "i1", kind: "userMessage", revision: 1, status: "completed", text: "please fix the login redirect bug in the web app" },
+      });
+      await waitFor(() => ran.some((r) => r.includes("exec")), "the title call");
+      assert.deepEqual(ran.find((r) => r.includes("exec"))?.slice(0, 6), ["wsl", "-d", "Debian", "-e", LINUX, "exec"]);
+    });
+
+    it("refuses a local account, which WSL cannot use", async () => {
+      const home = await mkdtemp(join(tmpdir(), "helicon-aonia-"));
+      const aonia = createAonia({ home, platform: "linux", musePath: "muse" });
+      await aonia.createProfile("work");
+      const { base, probe } = await windows({ aonia });
+      const refused = await send(base, "/api/sessions", { cwd: "/home/dev/proj", accountId: "work" });
+      assert.equal(refused.status, 400);
+      assert.match(refused.json.error, /default login/);
+      const picked = await send(base, "/api/projects/default-account", { cwd: "/home/dev/proj", accountId: "work" }, "PATCH");
+      assert.equal(picked.status, 400);
+      assert.equal(probe.targets.length, 0);
+      assert.equal((await send(base, "/api/sessions", { cwd: "D:\\work", accountId: "work" })).status, 200, "a Windows project still can");
+    });
+
+    it("opens the folder in the distro, and still does when Muse is missing there", async () => {
+      const opened: string[] = [];
+      const { base, wsl } = await windows({
+        opener: async (path) => {
+          opened.push(path);
+        },
+      });
+      wsl.muse = null;
+      await send(base, "/api/projects", { cwd: "/home/dev/proj" });
+      assert.equal((await send(base, "/api/open", { cwd: "/home/dev/proj" })).status, 200);
+      assert.deepEqual(opened, ["\\\\wsl.localhost\\Debian\\home\\dev\\proj"]);
+    });
+
+    it("saves an attached file into the distro's folder", { skip: process.platform === "win32" }, async () => {
+      const { base, linux } = await windows();
+      linux.replies.set("turn/start", { status: "accepted", turnId: "t1", disposition: "started" });
+      await send(base, "/api/sessions", { cwd: "/home/dev/proj" });
+      // Off Windows the network path is just an odd relative name, so it lands in a scratch folder.
+      const before = process.cwd();
+      const scratch = await realpath(await mkdtemp(join(tmpdir(), "helicon-unc-")));
+      process.chdir(scratch);
+      try {
+        const sent = await send(base, "/api/turns", {
+          sessionId: "wsl-1",
+          text: "read this",
+          attachments: [{ name: "notes.txt", mediaType: "text/plain", base64: Buffer.from("hi").toString("base64") }],
+        });
+        assert.equal(sent.status, 200, JSON.stringify(sent.json));
+        const file = join(scratch, "\\\\wsl.localhost\\Debian\\home\\dev\\proj", ".helicon", "attachments", "notes.txt");
+        assert.equal(await readFile(file, "utf8"), "hi");
+      } finally {
+        process.chdir(before);
+      }
+    });
   });
 
   it("tells whether native Windows Muse is signed in from the same auth.json", async () => {

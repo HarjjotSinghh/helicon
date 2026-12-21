@@ -35,6 +35,7 @@ import {
   type ApprovalMode,
   type AttachmentRecord,
   type CommandConnection,
+  type EnvironmentProbe,
   type ExecFn,
   type ServeTarget,
   type ReasoningEffort,
@@ -44,7 +45,7 @@ import {
   type TurnImage,
 } from "@helicon/daemon";
 import { FileError, listFolder, readProjectFile, resolveInRoot, revertProjectFile, searchProjectFiles, serveProjectFile, writeProjectFile } from "./files.js";
-import { PathError, createDirectory, listDirectory, resolveUserPath, type DirectoryListing, type PathContext } from "./paths.js";
+import { PathError, createDirectory, isDriveMount, listDirectory, resolveUserPath, type DirectoryListing, type PathContext } from "./paths.js";
 import {
   SSH_HOME_CACHE_MS,
   SshError,
@@ -438,6 +439,14 @@ export function normalizeIso(value: unknown): string | undefined {
 const SSH_ACCOUNT_MESSAGE =
   "SSH projects run on the remote host's own Muse login, so they cannot use a local account. Use the default login.";
 
+/** Why a project inside WSL cannot run on a named account. */
+const WSL_ACCOUNT_MESSAGE =
+  "This project is inside WSL, where Muse uses its own login, so it cannot use a local account. Use the default login.";
+
+function wslUnavailable(cwd: string): HttpError {
+  return new HttpError(503, `${cwd} is a Linux folder, but WSL is not available. Install or start WSL, then try again.`);
+}
+
 function normalizeCwd(value: string): string {
   const trimmed = value.trim();
   if (trimmed.startsWith("ssh://")) {
@@ -778,6 +787,8 @@ export class HeliconServer {
   private changeTimer: ReturnType<typeof setTimeout> | null = null;
   private settleTimer: ReturnType<typeof setInterval> | null = null;
   private envCache: { at: number; value: EnvView } | null = null;
+  /** What WSL holds, looked up apart from `envCache` when Muse itself runs natively on Windows. */
+  private wslCache: { at: number; value: EnvironmentProbe } | null = null;
   private readonly skillCache = new Map<string, SkillListing>();
   /** Remote `$HOME` answers per SSH host, so `~` expansion costs one round trip a minute at most. */
   private readonly sshHomeCache = new Map<string, { home: string; at: number }>();
@@ -1740,6 +1751,9 @@ export class HeliconServer {
       if (accountId && isSshCwd(cwd)) {
         throw new HttpError(400, SSH_ACCOUNT_MESSAGE);
       }
+      if (accountId && (await this.routedToWsl(cwd))) {
+        throw new HttpError(400, WSL_ACCOUNT_MESSAGE);
+      }
       this.store.upsertProject(normalizeCwd(cwd));
       this.store.setDefaultAccount(normalizeCwd(cwd), accountId);
       this.json(res, 200, { defaultAccountId: accountId });
@@ -1919,7 +1933,7 @@ export class HeliconServer {
         throw new HttpError(400, "Opening remote folders is not available for SSH projects in this version.");
       }
       const target: OpenTarget = body["target"] === "editor" ? "editor" : "files";
-      await this.opener(this.localPathFor(cwd), target);
+      await this.opener(await this.localRootFor(cwd), target);
       this.json(res, 200, { ok: true });
       return true;
     }
@@ -1931,17 +1945,45 @@ export class HeliconServer {
    * probe found Muse in (WSL's default). Launching anywhere else would run a Muse path found in one distro
    * inside another. Undefined off Windows, where it is unused.
    */
-  private async wslDistro(): Promise<string | undefined> {
+  private async wslDistro(cwd = ""): Promise<string | undefined> {
     if (this.options.distro) {
       return this.options.distro;
     }
     if (this.options.platform !== "win32") {
       return undefined;
     }
+    if (await this.routedToWsl(cwd)) {
+      const distro = (await this.wslEnvironment()).defaultDistro;
+      if (!distro) {
+        throw wslUnavailable(cwd);
+      }
+      return distro;
+    }
     return (await this.environment(false)).defaultDistro ?? undefined;
   }
 
+  /**
+   * WSL and the Muse inside it, for projects that live there while Muse runs natively on Windows. With `needMuse`, an
+   * answer without Muse is looked up again, so installing it takes effect at once.
+   */
+  private async wslEnvironment(needMuse = false): Promise<EnvironmentProbe> {
+    const cached = this.wslCache;
+    if (cached && Date.now() - cached.at < ENV_CACHE_MS && (cached.value.musePath || !needMuse)) {
+      return cached.value;
+    }
+    const value = await probeEnvironment(this.options.exec, this.options.platform, {
+      preference: "wsl",
+      findNative: () => null,
+      ...(this.options.distro ? { distro: this.options.distro } : {}),
+    });
+    this.wslCache = { at: Date.now(), value };
+    return value;
+  }
+
   private async environment(refresh: boolean): Promise<EnvView> {
+    if (refresh) {
+      this.wslCache = null;
+    }
     if (!refresh && this.envCache && Date.now() - this.envCache.at < ENV_CACHE_MS) {
       return this.envCache.value;
     }
@@ -2165,6 +2207,20 @@ export class HeliconServer {
     return this.runtimeKnown ?? "wsl";
   }
 
+  /** Where Muse runs for one project: a folder inside WSL needs the Muse in there, even when Muse runs natively. */
+  private async runtimeFor(cwd: string): Promise<MuseRuntime> {
+    return (await this.routedToWsl(cwd)) ? "wsl" : this.museRuntime();
+  }
+
+  private async routedToWsl(cwd: string): Promise<boolean> {
+    return this.isLinuxFolder(cwd) && (await this.museRuntime()) === "native";
+  }
+
+  /** On Windows, a folder of the WSL distro's own, like `/home/dev/proj`, which no drive letter reaches. */
+  private isLinuxFolder(cwd: string): boolean {
+    return this.options.platform === "win32" && isWslAbs(cwd) && !isDriveMount(cwd);
+  }
+
   private spawnCwdFor(cwd: string): string {
     if (!cwd || isSshCwd(cwd)) {
       // An SSH host spawns locally only as `ssh`: the local folder is meaningless.
@@ -2173,14 +2229,11 @@ export class HeliconServer {
     if (this.options.platform !== "win32") {
       return cwd;
     }
-    if (isWslAbs(cwd)) {
-      try {
-        return toWindowsPath(cwd);
-      } catch {
-        return process.cwd();
-      }
+    if (isDriveMount(cwd)) {
+      return resolveUserPath(cwd, { platform: "win32", home: this.options.home, distro: null }).local;
     }
-    return cwd;
+    // Only `wsl` is spawned for a Linux folder, and Windows cannot start a program in one.
+    return this.isLinuxFolder(cwd) ? process.cwd() : cwd;
   }
 
   /** The workspace path as Muse sees it: `/mnt/d/...` for Muse in WSL, `D:\\...` for native Windows Muse. */
@@ -2189,7 +2242,7 @@ export class HeliconServer {
       // Stored SSH keys are always absolute, so this is the remote path itself.
       return parseSshProject(cwd)?.remotePath ?? cwd;
     }
-    if (!cwd || this.options.platform !== "win32") {
+    if (!cwd || this.options.platform !== "win32" || this.isLinuxFolder(cwd)) {
       return cwd;
     }
     if ((this.runtimeHint() ?? this.runtimeKnown) === "native") {
@@ -2246,13 +2299,18 @@ export class HeliconServer {
     return cwd;
   }
 
+  /** The project folder as Helicon itself opens it; a Linux folder on Windows is reached through its distro. */
+  private async localRootFor(cwd: string): Promise<string> {
+    return this.options.platform === "win32" ? resolveUserPath(cwd, await this.pathContext(cwd)).local : cwd;
+  }
+
   /** How typed paths map onto this machine. The WSL distro is only probed for Linux paths on Windows. */
   private async pathContext(forPath: string): Promise<PathContext> {
     const platform = this.options.platform ?? process.platform;
     const value = forPath.trim();
     let distro: string | null = this.options.distro ?? null;
-    if (!distro && platform === "win32" && value.startsWith("/") && !/^\/mnt\/[A-Za-z](\/|$)/.test(value)) {
-      distro = (await this.environment(false)).defaultDistro;
+    if (!distro && platform === "win32" && value.startsWith("/") && !isDriveMount(value)) {
+      distro = ((await this.museRuntime()) === "native" ? await this.wslEnvironment() : await this.environment(false)).defaultDistro;
     }
     return { platform, home: this.options.home ?? homedir(), distro };
   }
@@ -2349,13 +2407,32 @@ export class HeliconServer {
   }
 
   /** The muse binary for one-off CLI calls; on Windows the environment probe finds it natively or inside WSL. */
-  private async cliMusePath(): Promise<string | null> {
+  private async cliMusePath(cwd: string): Promise<string | null> {
     await this.museRuntime();
+    if (await this.routedToWsl(cwd)) {
+      return this.wslMusePath(cwd);
+    }
     const configured = this.options.musePath ?? null;
     if (this.options.platform !== "win32" || (configured && (configured.includes("/") || configured.includes("\\")))) {
       return configured;
     }
     return (await this.environment(false)).musePath;
+  }
+
+  /** The Muse inside WSL for a project that lives there. Without one nothing may run, least of all somewhere else. */
+  private async wslMusePath(cwd: string): Promise<string> {
+    const distro = await this.wslDistro(cwd);
+    const { wslAvailable, musePath } = await this.wslEnvironment(true);
+    if (!wslAvailable) {
+      throw wslUnavailable(cwd);
+    }
+    if (!musePath) {
+      throw new HttpError(
+        503,
+        `Muse is not installed in the WSL distro ${distro}, where ${cwd} lives. Install it in a ${distro} terminal: curl -fsSL https://dev.meta.ai/install.sh | bash`,
+      );
+    }
+    return musePath;
   }
 
   /** A workspace's skills as `muse skills list` reports them, kept for a minute. A failure comes back as `error`, never a throw. */
@@ -2396,12 +2473,17 @@ export class HeliconServer {
       return cached;
     }
     const args = ["skills", "list", "--json"];
-    const musePath = await this.cliMusePath();
+    let musePath: string | null;
+    try {
+      musePath = await this.cliMusePath(cwd);
+    } catch (error) {
+      return { at: Date.now(), skills: [], paths: new Map(), error: errorInfo(error).message };
+    }
     const root = this.hostPathFor(cwd);
     if (root) {
       args.push("--workspace", root);
     }
-    const plan = planMuseCli({ platform: this.options.platform, distro: await this.wslDistro(), musePath, args, runtime: await this.museRuntime() });
+    const plan = planMuseCli({ platform: this.options.platform, distro: await this.wslDistro(cwd), musePath, args, runtime: await this.runtimeFor(cwd) });
     const result = await this.options.exec(plan.command, plan.args);
     const parsed = parseSkillList(result.stdout);
     const listing: SkillListing = parsed
@@ -2429,7 +2511,7 @@ export class HeliconServer {
     if (bundled?.split("/").includes("..")) {
       throw new HttpError(400, "That skill's path is not readable.");
     }
-    if ((await this.museRuntime()) === "native") {
+    if ((await this.runtimeFor(cwd)) === "native") {
       // Native Muse keeps its data where the launcher keeps its config: XDG folders under the user profile.
       const dataHome = process.env["XDG_DATA_HOME"] || join(this.options.home, ".local", "share");
       const file = bundled ? win32.join(dataHome, "muse", "skills", "bundled", ...bundled.split("/")) : path;
@@ -2443,7 +2525,7 @@ export class HeliconServer {
     const script = bundled ? 'exec cat -- "${XDG_DATA_HOME:-$HOME/.local/share}/muse/skills/bundled/$1"' : 'exec cat -- "$1"';
     const plan = planHostCommand({
       platform: this.options.platform,
-      distro: await this.wslDistro(),
+      distro: await this.wslDistro(cwd),
       program: "sh",
       args: ["-c", script, "sh", bundled ?? path],
     });
@@ -2521,6 +2603,9 @@ export class HeliconServer {
   ): Promise<Record<string, unknown>> {
     if (accountId && isSshCwd(cwd)) {
       throw new HttpError(400, SSH_ACCOUNT_MESSAGE);
+    }
+    if (accountId && (await this.routedToWsl(cwd))) {
+      throw new HttpError(400, WSL_ACCOUNT_MESSAGE);
     }
     const project = this.store.upsertProject(cwd);
     this.store.setHidden(cwd, false);
@@ -2613,7 +2698,7 @@ export class HeliconServer {
 
   /** Writes an attached file into the workspace, keeping its name unless one is already taken. */
   private async writeIntoWorkspace(cwd: string, name: string, bytes: Buffer): Promise<string> {
-    const directory = join(cwd, ...ATTACHMENT_DIR);
+    const directory = join(await this.localRootFor(cwd), ...ATTACHMENT_DIR);
     await mkdir(directory, { recursive: true });
     const dot = name.lastIndexOf(".");
     const stem = dot > 0 ? name.slice(0, dot) : name;
@@ -2751,7 +2836,7 @@ export class HeliconServer {
     command: string,
   ): Promise<{ output: string; exitCode: number | null; truncated: boolean; durationMs: number }> {
     const started = Date.now();
-    if ((await this.museRuntime()) === "native") {
+    if ((await this.runtimeFor(cwd)) === "native") {
       // Native Windows Muse works in PowerShell, so `!` commands run there too, in the workspace folder.
       // PowerShell reads curly single quotes as quotes too, so each kind is doubled to stay literal.
       const folder = this.spawnCwdFor(cwd).replace(/['\u2018\u2019\u201a\u201b]/g, "$&$&");
@@ -2762,7 +2847,7 @@ export class HeliconServer {
     }
     const plan = planHostCommand({
       platform: this.options.platform,
-      distro: await this.wslDistro(),
+      distro: await this.wslDistro(cwd),
       program: "sh",
       // $1 is the workspace, then the command; a login shell so the user's PATH is the one they expect.
       args: ["-c", 'cd "$1" || exit 1; shift; exec "${SHELL:-/bin/sh}" -lc "$1"', "sh", this.hostPathFor(cwd), command],
@@ -3085,7 +3170,9 @@ export class HeliconServer {
         if (current.titleSource !== "placeholder" && !this.titleUpgradePending.has(sessionId)) {
           continue;
         }
-        const host = await this.hostFor("");
+        // Any host of the same Muse can read a session, but the Muse inside WSL keeps its own.
+        const cwd = this.store.findSession(sessionId)?.cwd ?? "";
+        const host = await this.hostFor((await this.routedToWsl(cwd)) ? cwd : "");
         const page = await host.manager.pageView(sessionId, { direction: "forward", limit: 30 });
         if (this.closed) {
           return;
@@ -3147,11 +3234,12 @@ export class HeliconServer {
     expectedTitle: string,
     modelId: string | null,
   ): Promise<void> {
-    const musePath = await this.cliMusePath();
+    const cwd = this.store.findSession(sessionId)?.cwd ?? "";
+    const musePath = await this.cliMusePath(cwd);
     const run = async (flags: string[]) => {
       const plan = planMuseCli({
         platform: this.options.platform,
-        distro: await this.wslDistro(),
+        distro: await this.wslDistro(cwd),
         musePath,
         args: [
           "exec",
@@ -3166,7 +3254,7 @@ export class HeliconServer {
           ...(modelId ? ["--model", modelId] : []),
           buildThreadTitlePrompt(firstText),
         ],
-        runtime: await this.museRuntime(),
+        runtime: await this.runtimeFor(cwd),
       });
       return this.options.exec(plan.command, plan.args);
     };
@@ -3205,6 +3293,10 @@ export class HeliconServer {
 
   private async hostFor(cwd: string, accountId: string | null = null): Promise<ManagedHost> {
     await this.museRuntime();
+    if (await this.routedToWsl(cwd)) {
+      // The login inside WSL always applies, as on an SSH host.
+      accountId = null;
+    }
     // A flip's restart runs past its PATCH response. Wait it out so a new session never
     // starts on a host with the previous posture. Starts never wait for the chain, so this
     // cannot deadlock against the restart awaiting them.
@@ -3251,7 +3343,7 @@ export class HeliconServer {
       this.emit("helicon", { type: "host", key, state: "failed", message: this.lastHostError });
       // A deleted project folder surfaces as `write EPIPE` from the dead child (#105), which says
       // nothing about the cause. Only a failed start pays for the check.
-      if (cwd && !isSshCwd(cwd) && !(await isDirectory(target.cwd))) {
+      if (cwd && !isSshCwd(cwd) && !(await isDirectory((await this.routedToWsl(cwd)) ? await this.localRootFor(cwd) : target.cwd))) {
         throw new HttpError(
           409,
           `The folder ${cwd} no longer exists, so Muse cannot start there. Recreate it (an empty folder is enough to open its threads again) or remove the project.`,
@@ -3486,6 +3578,18 @@ export class HeliconServer {
       };
     }
     const runtime = await this.museRuntime();
+    if (runtime === "native" && this.isLinuxFolder(cwd)) {
+      const musePath = await this.wslMusePath(cwd);
+      const plan = planHostCommand({
+        platform: "win32",
+        distro: await this.wslDistro(cwd),
+        program: "sh",
+        // Muse starts in the project folder itself, or not at all.
+        args: ["-c", 'cd "$1" || exit 1; shift; exec "$@"', "sh", cwd, musePath, ...serveArgs],
+      });
+      // `wsl` itself needs some Windows folder to start in; the user's own is always there.
+      return { ...plan, cwd: this.options.home };
+    }
     let musePath = this.options.musePath ?? null;
     if (!musePath || (!musePath.includes("/") && !musePath.includes("\\"))) {
       const probe = await this.environment(false);
