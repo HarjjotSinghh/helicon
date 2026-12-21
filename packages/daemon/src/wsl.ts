@@ -129,6 +129,13 @@ export async function resolveMuseInDistro(
   return firstLine ?? null;
 }
 
+/**
+ * Without this, Muse follows `contributor_mode_enabled` in its own settings and may swap the model
+ * for a `-contributor` variant the account cannot use (#284). Muse 1.3.0 refuses the flag, so
+ * callers drop it for a Muse that does.
+ */
+export const CONTRIBUTOR_MODE_OFF = ["--contributor-mode", "off"];
+
 export function planServe(options: {
   platform?: string;
   distro?: string;
@@ -140,12 +147,15 @@ export function planServe(options: {
   sandboxDisabled?: boolean;
   /** Pass `muse serve --disable-sandbox --trust-workspace`, the `muse --yolo` posture for the host. */
   yoloEnabled?: boolean;
+  /** Pass `--contributor-mode off` (the default); false leaves it out for a Muse too old to know it. */
+  contributorModeFlag?: boolean;
 }): ServePlan {
   const platform = options.platform ?? process.platform;
   const serveArgs = [
     "serve",
     ...(options.sandboxDisabled || options.yoloEnabled ? ["--disable-sandbox"] : []),
     ...(options.yoloEnabled ? ["--trust-workspace"] : []),
+    ...(options.contributorModeFlag === false ? [] : CONTRIBUTOR_MODE_OFF),
   ];
   if (platform === "win32" && options.runtime !== "native") {
     const distro = options.distro ?? "Ubuntu";

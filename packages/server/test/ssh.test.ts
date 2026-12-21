@@ -361,7 +361,7 @@ describe("ssh routes", () => {
     assert.equal(started.status, 200);
     assert.equal(started.json.session.sessionId, "s1");
     assert.equal(probe.targets[0]?.command, "ssh");
-    assert.deepEqual(probe.targets[0]?.args, [...SSH_OPTS, "--", "h", "cd '/MyApp' && exec muse serve"]);
+    assert.deepEqual(probe.targets[0]?.args, [...SSH_OPTS, "--", "h", "cd '/MyApp' && exec muse serve --contributor-mode off"]);
     assert.equal(
       connection.calls.find((c) => c.method === "session/start")?.params["workspaceRoot"],
       "/MyApp",
@@ -434,7 +434,7 @@ describe("ssh routes", () => {
     const base = `http://127.0.0.1:${(await server.listen()).port}`;
     assert.equal((await request(base, "/api/sessions", { cwd: "ssh://h/app" })).status, 200);
     assert.equal(probe.targets[0]?.command, "ssh");
-    assert.deepEqual(probe.targets[0]?.args, [...SSH_OPTS, "--", "h", "cd '/app' && exec muse serve"]);
+    assert.deepEqual(probe.targets[0]?.args, [...SSH_OPTS, "--", "h", "cd '/app' && exec muse serve --contributor-mode off"]);
   });
 
   it("keeps SSH projects on the remote host's own login", async () => {

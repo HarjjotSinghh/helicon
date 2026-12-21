@@ -88,4 +88,15 @@ describe("HeliconMspHost", () => {
     const exit = await host.close();
     assert.deepEqual(exit, { code: 0, signal: null });
   });
+
+  it("reports what a failed start wrote to stderr, even when it lands after the pipe closes", async () => {
+    const spawn = ((opts: { onStderr: (chunk: unknown) => void }) => ({
+      initialize: async () => {
+        setTimeout(() => opts.onStderr("muse serve: unknown option --contributor-mode\n"), 50);
+        throw new Error("connection closed");
+      },
+    }) as unknown) as ConstructorParameters<typeof HeliconMspHost>[1];
+    const host = new HeliconMspHost({ command: "muse", args: ["serve"], cwd: "/tmp" }, spawn);
+    await assert.rejects(() => host.start("0.1.0"), /connection closed[\s\S]*unknown option --contributor-mode/);
+  });
 });

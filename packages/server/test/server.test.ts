@@ -488,7 +488,7 @@ describe("HeliconServer", () => {
     const startCall = connection.calls.find((c) => c.method === "session/start");
     assert.equal(startCall?.params?.["workspaceRoot"], "D:\\work\\it's here", "native Muse gets the Windows path itself");
     assert.equal(probe.targets[0]?.command, binary);
-    assert.deepEqual(probe.targets[0]?.args, ["serve"]);
+    assert.deepEqual(probe.targets[0]?.args, ["serve", "--contributor-mode", "off"]);
     assert.equal(probe.targets[0]?.cwd, "D:\\work\\it's here");
 
     const found = await send(base, "/api/discover", {});
@@ -1187,14 +1187,14 @@ describe("HeliconServer", () => {
     const { base } = await start(connection, { hostFactory: counting });
 
     await send(base, "/api/sessions", { cwd: "/work/proj" });
-    assert.deepEqual(probe.targets.map((t) => t.args), [["serve"]]);
+    assert.deepEqual(probe.targets.map((t) => t.args), [["serve", "--contributor-mode", "off"]]);
 
     await send(base, "/api/sandbox-settings", { disabled: true }, "PATCH");
     await waitFor(() => closes === 1, "the live host closing");
     await send(base, "/api/sessions", { cwd: "/work/proj" });
     assert.deepEqual(
       probe.targets.map((t) => t.args),
-      [["serve"], ["serve", "--disable-sandbox"]],
+      [["serve", "--contributor-mode", "off"], ["serve", "--disable-sandbox", "--contributor-mode", "off"]],
       "the respawned host carries the new posture",
     );
 
@@ -1222,14 +1222,14 @@ describe("HeliconServer", () => {
 
     await send(base, "/api/sandbox-settings", { disabled: true }, "PATCH");
     await send(base, "/api/sessions", { cwd: "/work/proj" });
-    assert.deepEqual(probe.targets.map((t) => t.args), [["serve", "--disable-sandbox"]]);
+    assert.deepEqual(probe.targets.map((t) => t.args), [["serve", "--disable-sandbox", "--contributor-mode", "off"]]);
 
     await send(base, "/api/sandbox-settings", { disabled: false }, "PATCH");
     await waitFor(() => closes === 1, "the live host closing");
     await send(base, "/api/sessions", { cwd: "/work/proj" });
     assert.deepEqual(
       probe.targets.map((t) => t.args),
-      [["serve", "--disable-sandbox"], ["serve"]],
+      [["serve", "--disable-sandbox", "--contributor-mode", "off"], ["serve", "--contributor-mode", "off"]],
       "the respawned host drops --disable-sandbox",
     );
   });
@@ -1287,7 +1287,7 @@ describe("HeliconServer", () => {
 
     await send(base, "/api/sandbox-settings", { disabled: true }, "PATCH");
     await send(base, "/api/sessions", { cwd: "/work/proj" });
-    assert.deepEqual(probe.targets.map((t) => t.args), [["serve", "--disable-sandbox"]]);
+    assert.deepEqual(probe.targets.map((t) => t.args), [["serve", "--disable-sandbox", "--contributor-mode", "off"]]);
 
     await send(base, "/api/sandbox-settings", { disabled: false }, "PATCH");
     const pending = send(base, "/api/sessions", { cwd: "/work/proj" });
@@ -1336,14 +1336,14 @@ describe("HeliconServer", () => {
     const { base } = await start(connection, { hostFactory: counting });
 
     await send(base, "/api/sessions", { cwd: "/work/proj" });
-    assert.deepEqual(probe.targets.map((t) => t.args), [["serve"]]);
+    assert.deepEqual(probe.targets.map((t) => t.args), [["serve", "--contributor-mode", "off"]]);
 
     await send(base, "/api/yolo-settings", { enabled: true }, "PATCH");
     await waitFor(() => closes === 1, "the live host closing");
     await send(base, "/api/sessions", { cwd: "/work/proj" });
     assert.deepEqual(
       probe.targets.map((t) => t.args),
-      [["serve"], ["serve", "--disable-sandbox", "--trust-workspace"]],
+      [["serve", "--contributor-mode", "off"], ["serve", "--disable-sandbox", "--trust-workspace", "--contributor-mode", "off"]],
       "the respawned host carries the new posture",
     );
 
@@ -1371,7 +1371,7 @@ describe("HeliconServer", () => {
 
     await send(base, "/api/yolo-settings", { enabled: true }, "PATCH");
     await send(base, "/api/sessions", { cwd: "/work/proj" });
-    assert.deepEqual(probe.targets.map((t) => t.args), [["serve", "--disable-sandbox", "--trust-workspace"]]);
+    assert.deepEqual(probe.targets.map((t) => t.args), [["serve", "--disable-sandbox", "--trust-workspace", "--contributor-mode", "off"]]);
 
     await send(base, "/api/yolo-settings", { enabled: false }, "PATCH");
     await waitFor(() => closes === 1, "the live host closing");
@@ -1379,8 +1379,8 @@ describe("HeliconServer", () => {
     assert.deepEqual(
       probe.targets.map((t) => t.args),
       [
-        ["serve", "--disable-sandbox", "--trust-workspace"],
-        ["serve"],
+        ["serve", "--disable-sandbox", "--trust-workspace", "--contributor-mode", "off"],
+        ["serve", "--contributor-mode", "off"],
       ],
       "the respawned host drops the YOLO flags",
     );
@@ -1395,7 +1395,7 @@ describe("HeliconServer", () => {
     await send(base, "/api/sandbox-settings", { disabled: true }, "PATCH");
     await send(base, "/api/yolo-settings", { enabled: true }, "PATCH");
     await send(base, "/api/sessions", { cwd: "/work/proj" });
-    assert.deepEqual(probe.targets.map((t) => t.args), [["serve", "--disable-sandbox", "--trust-workspace"]]);
+    assert.deepEqual(probe.targets.map((t) => t.args), [["serve", "--disable-sandbox", "--trust-workspace", "--contributor-mode", "off"]]);
   });
 
   it("upgrades an echo title with one muse exec call, and pushes the name back", async () => {
@@ -1429,6 +1429,8 @@ describe("HeliconServer", () => {
     assert.equal(calls[0]?.[0], "muse");
     assert.equal(calls[0]?.[1], "exec");
     assert.ok(!calls[0]?.includes("--model"), "no model flag without a chosen model");
+    const contributorFlag = calls[0]?.indexOf("--contributor-mode") ?? -1;
+    assert.deepEqual(calls[0]?.slice(contributorFlag, contributorFlag + 2), ["--contributor-mode", "off"]);
     assert.match(calls[0]?.at(-1) ?? "", /please fix the login redirect bug/);
     assert.deepEqual(connection.calls.at(-1), { method: "session/rename", params: { sessionId: "s1", name: "Fix login redirect" } });
   });
@@ -1453,6 +1455,49 @@ describe("HeliconServer", () => {
     assert.deepEqual(calls[0]?.slice(modelFlag, modelFlag + 2), ["--model", "m9"]);
     await new Promise((r) => setTimeout(r, 50));
     assert.equal((await get(base, "/api/sessions")).sessions[0].title, "Add dark mode everywhere", "garbage output keeps the echo");
+  });
+
+  it("titles without --contributor-mode on a Muse too old to know it", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    const calls: string[][] = [];
+    const exec: ExecFn = async (command, args) => {
+      calls.push([command, ...args]);
+      if (args.includes("--contributor-mode")) {
+        return { stdout: "", exitCode: 2 };
+      }
+      return {
+        stdout: JSON.stringify({ payload_type: "run.terminal.completed", payload: { kind: "run_terminal", terminal: "completed", text: "Add dark mode" } }),
+        exitCode: 0,
+      };
+    };
+    const { base } = await start(connection, { exec });
+    await send(base, "/api/sessions", { cwd: "/work/proj" });
+    connection.notify("item/completed", {
+      sessionId: "s1",
+      item: { itemId: "i1", kind: "userMessage", revision: 1, status: "completed", text: "Add dark mode everywhere" },
+    });
+    await waitFor(async () => (await get(base, "/api/sessions")).sessions[0].title === "Add dark mode", "the upgraded title");
+    assert.deepEqual(calls.map((c) => c.includes("--contributor-mode")), [true, false]);
+  });
+
+  it("does not repeat a title call that failed for another reason", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    const calls: string[][] = [];
+    const exec: ExecFn = async (command, args) => {
+      calls.push([command, ...args]);
+      return { stdout: "", exitCode: 1 };
+    };
+    const { base } = await start(connection, { exec });
+    await send(base, "/api/sessions", { cwd: "/work/proj" });
+    connection.notify("item/completed", {
+      sessionId: "s1",
+      item: { itemId: "i1", kind: "userMessage", revision: 1, status: "completed", text: "Add dark mode everywhere" },
+    });
+    await waitFor(() => calls.length > 0, "the title call");
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(calls.length, 1);
   });
 
   it("stays silent while switched off, and upgrades on re-enable", async () => {
@@ -1547,7 +1592,7 @@ describe("HeliconServer", () => {
     });
     const res = await send(base, "/api/sessions", { cwd: "/work/proj" });
     assert.equal(res.status, 200);
-    assert.deepEqual(probe.targets.map((t) => t.args), [["serve"]]);
+    assert.deepEqual(probe.targets.map((t) => t.args), [["serve", "--contributor-mode", "off"]]);
     assert.equal(probe.targets[0]?.env, undefined, "no account means no per-profile env, same as today");
   });
 
@@ -2515,6 +2560,59 @@ describe("slash commands, skills and shell", () => {
     const broken = await send(base, "/api/sessions", { cwd: here });
     assert.equal(broken.status, 502);
     assert.match(broken.json.error, /Could not start Muse: write EPIPE/);
+  });
+
+  /** A host that starts only without --contributor-mode, as Muse 1.3.0 does. */
+  function oldMuseFactory(connection: FakeConnection, probe: FactoryProbe): (target: ServeTarget) => HostHandle {
+    const healthy = fakeFactory(connection, probe);
+    return (target) => {
+      const handle = healthy(target);
+      if (!target.args.join(" ").includes("--contributor-mode")) {
+        return handle;
+      }
+      return {
+        ...handle,
+        start: async () => {
+          throw new Error("MspConnectionClosedError: closed\nmuse serve: unknown option --contributor-mode");
+        },
+      };
+    };
+  }
+
+  const oldMuseRoutes: { name: string; cwd: string; extra: Partial<ConstructorParameters<typeof HeliconServer>[0]>; last: string }[] = [
+    { name: "directly", cwd: "/work/proj", extra: {}, last: "serve" },
+    { name: "over SSH", cwd: "ssh://h/srv/app", extra: {}, last: "cd '/srv/app' && exec muse serve" },
+    { name: "through WSL", cwd: "D:\\work", extra: { platform: "win32", musePath: "/usr/bin/muse", findNativeMuse: () => null }, last: "serve" },
+  ];
+  for (const route of oldMuseRoutes) {
+    it(`starts a Muse too old for --contributor-mode ${route.name}`, async () => {
+      const connection = new FakeConnection();
+      connection.replies.set("session/start", { session: { sessionId: "s1" } });
+      const probe: FactoryProbe = { targets: [], exits: [] };
+      const { base } = await start(connection, { ...route.extra, hostFactory: oldMuseFactory(connection, probe) });
+      const res = await send(base, "/api/sessions", { cwd: route.cwd });
+      assert.equal(res.status, 200, res.json.error);
+      assert.equal(probe.targets.length, 2);
+      assert.match(probe.targets[0]?.args.join(" ") ?? "", /serve --contributor-mode off$/);
+      assert.equal(probe.targets[1]?.args.at(-1), route.last);
+    });
+  }
+
+  it("does not retry a start that failed for another reason", async () => {
+    const connection = new FakeConnection();
+    const probe: FactoryProbe = { targets: [], exits: [] };
+    const healthy = fakeFactory(connection, probe);
+    const hostFactory = (target: ServeTarget): HostHandle => ({
+      ...healthy(target),
+      start: async () => {
+        throw new Error("muse serve: not signed in");
+      },
+    });
+    const { base } = await start(connection, { hostFactory });
+    const res = await send(base, "/api/sessions", { cwd: tmpdir() });
+    assert.equal(res.status, 502);
+    assert.match(res.json.error, /not signed in/);
+    assert.equal(probe.targets.length, 1);
   });
 
   it("runs a `!` command itself and keeps it with the thread", async () => {

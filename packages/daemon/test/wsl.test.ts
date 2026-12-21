@@ -71,20 +71,20 @@ describe("serve planning", () => {
     });
     assert.deepEqual(direct, {
       command: "wsl",
-      args: ["-d", "Ubuntu", "--", "/home/harjot/.local/bin/muse", "serve"],
+      args: ["-d", "Ubuntu", "--", "/home/harjot/.local/bin/muse", "serve", "--contributor-mode", "off"],
       cwd: "D:\\work\\helicon",
       viaWsl: true,
       distro: "Ubuntu",
     });
     const loginShell = planServe({ platform: "win32", cwd: "D:\\work\\helicon" });
-    assert.deepEqual(loginShell.args, ["-d", "Ubuntu", "--", "sh", "-lc", "muse serve"]);
+    assert.deepEqual(loginShell.args, ["-d", "Ubuntu", "--", "sh", "-lc", "muse serve --contributor-mode off"]);
   });
 
   it("runs natively off Windows", () => {
     const native = planServe({ platform: "linux", cwd: "/work/proj" });
     assert.deepEqual(native, {
       command: "muse",
-      args: ["serve"],
+      args: ["serve", "--contributor-mode", "off"],
       cwd: "/work/proj",
       viaWsl: false,
       distro: null,
@@ -99,11 +99,11 @@ describe("serve planning", () => {
       cwd: "D:\\work\\helicon",
       sandboxDisabled: true,
     });
-    assert.deepEqual(direct.args, ["-d", "Ubuntu", "--", "/home/harjot/.local/bin/muse", "serve", "--disable-sandbox"]);
+    assert.deepEqual(direct.args, ["-d", "Ubuntu", "--", "/home/harjot/.local/bin/muse", "serve", "--disable-sandbox", "--contributor-mode", "off"]);
     const loginShell = planServe({ platform: "win32", cwd: "D:\\work\\helicon", sandboxDisabled: true });
-    assert.deepEqual(loginShell.args, ["-d", "Ubuntu", "--", "sh", "-lc", "muse serve --disable-sandbox"]);
+    assert.deepEqual(loginShell.args, ["-d", "Ubuntu", "--", "sh", "-lc", "muse serve --disable-sandbox --contributor-mode off"]);
     const native = planServe({ platform: "linux", cwd: "/work/proj", sandboxDisabled: true });
-    assert.deepEqual(native.args, ["serve", "--disable-sandbox"]);
+    assert.deepEqual(native.args, ["serve", "--disable-sandbox", "--contributor-mode", "off"]);
   });
 
   it("adds the YOLO flags when asked, on every route", () => {
@@ -122,16 +122,27 @@ describe("serve planning", () => {
       "serve",
       "--disable-sandbox",
       "--trust-workspace",
+      "--contributor-mode",
+      "off",
     ]);
     const loginShell = planServe({ platform: "win32", cwd: "D:\\work\\helicon", yoloEnabled: true });
-    assert.deepEqual(loginShell.args, ["-d", "Ubuntu", "--", "sh", "-lc", "muse serve --disable-sandbox --trust-workspace"]);
+    assert.deepEqual(loginShell.args, ["-d", "Ubuntu", "--", "sh", "-lc", "muse serve --disable-sandbox --trust-workspace --contributor-mode off"]);
     const native = planServe({ platform: "linux", cwd: "/work/proj", yoloEnabled: true });
-    assert.deepEqual(native.args, ["serve", "--disable-sandbox", "--trust-workspace"]);
+    assert.deepEqual(native.args, ["serve", "--disable-sandbox", "--trust-workspace", "--contributor-mode", "off"]);
+  });
+
+  it("leaves --contributor-mode out for a Muse too old to know it, on every route", () => {
+    const old = { contributorModeFlag: false };
+    const direct = planServe({ platform: "win32", musePath: "/usr/bin/muse", cwd: "D:\\work", ...old });
+    assert.deepEqual(direct.args, ["-d", "Ubuntu", "--", "/usr/bin/muse", "serve"]);
+    const loginShell = planServe({ platform: "win32", cwd: "D:\\work", ...old });
+    assert.deepEqual(loginShell.args, ["-d", "Ubuntu", "--", "sh", "-lc", "muse serve"]);
+    assert.deepEqual(planServe({ platform: "linux", cwd: "/work", ...old }).args, ["serve"]);
   });
 
   it("does not duplicate --disable-sandbox when both the sandbox switch and YOLO are on", () => {
     const native = planServe({ platform: "linux", cwd: "/work/proj", sandboxDisabled: true, yoloEnabled: true });
-    assert.deepEqual(native.args, ["serve", "--disable-sandbox", "--trust-workspace"]);
+    assert.deepEqual(native.args, ["serve", "--disable-sandbox", "--trust-workspace", "--contributor-mode", "off"]);
   });
 });
 

@@ -65,7 +65,7 @@ describe("native Windows Muse", () => {
   it("plans native commands without WSL or a shell", () => {
     assert.deepEqual(planServe({ platform: "win32", runtime: "native", musePath: "C:\\m\\muse.exe", cwd: "D:\\a b" }), {
       command: "C:\\m\\muse.exe",
-      args: ["serve"],
+      args: ["serve", "--contributor-mode", "off"],
       cwd: "D:\\a b",
       viaWsl: false,
       distro: null,
