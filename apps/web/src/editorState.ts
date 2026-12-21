@@ -9,11 +9,13 @@ import { browserPlatform, defaultPrefs, mirrorLocalState, revivePrefs, type Plat
 const STATE_PATH = "/api/ui-state";
 const PREF = "helicon.prefs.v1/";
 const SEEN = `${PREF}lastSeen/`;
+/** What the app writes through `writeLocal`, which the server therefore has in full. */
+const MIRRORED = ["helicon.draft.", "helicon.panelTabs:"];
 const LOAD_TIMEOUT_MS = 5000;
 /** Drafts are written per keystroke; this is how long they gather before going to the server. */
 const SAVE_DELAY_MS = 300;
-/** Browsers refuse a keepalive request over 64 KB; this stays under it at three bytes a character. */
-const KEEPALIVE_MAX_CHARS = 20_000;
+/** Browsers allow 64 KB of keepalive requests at once. Closing can add a second one to a save under way. */
+const KEEPALIVE_MAX_BYTES = 30_000;
 
 type Entries = Record<string, string>;
 
@@ -64,6 +66,37 @@ async function loadEntries(): Promise<Entries | null> {
   }
 }
 
+function patchState(entries: Record<string, string | null>): Promise<Response> {
+  const body = JSON.stringify(entries);
+  return fetch(STATE_PATH, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body,
+    // Lets a save finish when the panel closes right after a change.
+    keepalive: new TextEncoder().encode(body).length <= KEEPALIVE_MAX_BYTES,
+  });
+}
+
+/** Puts what the server has into local storage, and clears what another window removed since this page last ran. */
+function restoreLocal(entries: Entries): void {
+  try {
+    const local = window.localStorage;
+    const keys = Array.from({ length: local.length }, (_, index) => local.key(index) ?? "");
+    for (const key of keys) {
+      if (MIRRORED.some((prefix) => key.startsWith(prefix)) && !(key in entries)) {
+        local.removeItem(key);
+      }
+    }
+    for (const [key, value] of Object.entries(entries)) {
+      if (!key.startsWith(PREF)) {
+        local.setItem(key, value);
+      }
+    }
+  } catch {
+    /* storage is off in this webview, or full */
+  }
+}
+
 /** Sends changed entries to the server, one request at a time so an older value never lands last. */
 function saver() {
   let pending: Record<string, string | null> = {};
@@ -83,15 +116,7 @@ function saver() {
     sending = true;
     let ok = false;
     try {
-      const body = JSON.stringify(batch);
-      const res = await fetch(STATE_PATH, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body,
-        // Lets a save finish when the panel closes right after a change.
-        keepalive: body.length <= KEEPALIVE_MAX_CHARS,
-      });
-      ok = res.ok;
+      ok = (await patchState(batch)).ok;
     } catch {
       /* the server is restarting or gone */
     }
@@ -110,6 +135,15 @@ function saver() {
       timer ??= setTimeout(() => void send(), SAVE_DELAY_MS);
     },
     send,
+    /** For a page that is closing: what waits behind a save under way goes now, as nothing may run after it. */
+    flush(): void {
+      if (sending && Object.keys(pending).length > 0) {
+        // Kept as pending too, so a page that lives on sends it again in its turn.
+        void patchState(pending).catch(() => undefined);
+      } else {
+        void send();
+      }
+    },
   };
 }
 
@@ -117,21 +151,15 @@ function saver() {
 export async function editorPlatform(): Promise<Platform> {
   const browser = browserPlatform();
   const entries = await loadEntries();
-  for (const [key, value] of Object.entries(entries ?? {})) {
-    if (!key.startsWith(PREF)) {
-      try {
-        window.localStorage.setItem(key, value);
-      } catch {
-        /* storage is off in this webview */
-      }
-    }
+  if (entries) {
+    restoreLocal(entries);
   }
   const saved = entries ? fromEntries(entries) : browser.loadPrefs();
   // What the page starts from, so only prefs that change here are sent and another window's stay put.
   let last = toEntries(revivePrefs(saved, defaultPrefs()));
-  const { queue, send } = saver();
+  const { queue, send, flush } = saver();
   mirrorLocalState((key, value) => queue({ [key]: value }));
-  window.addEventListener("pagehide", () => void send());
+  window.addEventListener("pagehide", flush);
   return {
     ...browser,
     loadPrefs: () => saved,

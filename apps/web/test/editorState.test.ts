@@ -51,6 +51,10 @@ function page(origin: string) {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => void storage.set(key, value),
       removeItem: (key: string) => void storage.delete(key),
+      key: (index: number) => [...storage.keys()][index] ?? null,
+      get length() {
+        return storage.size;
+      },
     },
     location: { hash: "", pathname: "/", search: "?host=editor" },
   });
@@ -211,6 +215,51 @@ describe("drafts and panel tabs in an editor", () => {
       ["helicon.draft.s1", "half a thought"],
       ["helicon.panelTabs:/work/app", '["s1"]'],
     ]);
+  });
+
+  it("are sent on closing even while an earlier save is under way", async () => {
+    const { origin } = await serve(await dataFolder());
+    const tab = page(origin);
+    await editorPlatform();
+    // The first save's answer never reaches the page: it is gone by then, and so is anything waiting on it.
+    const working = globalThis.fetch;
+    let first = true;
+    globalThis.fetch = (path, init) => {
+      const request = working(path, init);
+      if (!first) return request;
+      first = false;
+      return new Promise(() => undefined);
+    };
+    writeLocal("helicon.draft.s1", "half");
+    tab.window.dispatchEvent(new Event("pagehide"));
+    writeLocal("helicon.draft.s1", "half a thought");
+    tab.window.dispatchEvent(new Event("pagehide"));
+    await tab.saved();
+
+    const { storage } = page(origin);
+    await editorPlatform();
+    assert.equal(storage.get("helicon.draft.s1"), "half a thought");
+  });
+
+  it("go when another window cleared them, but stay when the server can't say", async () => {
+    const { origin, close } = await serve(await dataFolder());
+    const tab = page(origin);
+    await editorPlatform();
+    writeLocal("helicon.draft.s1", "sent from the other window");
+    writeLocal("helicon.draft.s2", "still being written");
+    writeLocal("helicon.panelTabs:/work/app", '["s1"]');
+    tab.storage.set("helicon.other", "not ours to clear");
+    tab.window.dispatchEvent(new Event("pagehide"));
+    await tab.saved();
+    await patch(origin, { "helicon.draft.s1": null, "helicon.panelTabs:/work/app": null });
+
+    // The same page, reloaded.
+    mirrorLocalState(null);
+    await editorPlatform();
+    assert.deepEqual([...tab.storage.keys()].filter((key) => !key.startsWith("helicon.prefs")).sort(), ["helicon.draft.s2", "helicon.other"]);
+    await close();
+    await editorPlatform();
+    assert.equal(tab.storage.get("helicon.draft.s2"), "still being written");
   });
 
   it("stay in the browser alone when no editor hosts the page", async () => {
