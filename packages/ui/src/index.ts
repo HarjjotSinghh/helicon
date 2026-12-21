@@ -6,6 +6,7 @@ export * from "./model/format.js";
 export { listedPrice, type TokenPrice } from "./model/pricing.js";
 export * from "./model/store.js";
 export { HeliconController, browserPlatform, hashToRoute, routeToHash, type Platform } from "./model/controller.js";
+export { mirrorLocalState, writeLocal } from "./model/localState.js";
 export { HeliconApp, type HeliconAppProps } from "./app/HeliconApp.js";
 export type { CaptionHitAreas, CaptionRect, CaptionState, WindowFrame } from "./app/frame.js";
 export { catchOutsideLinks, externalHref } from "./app/links.js";

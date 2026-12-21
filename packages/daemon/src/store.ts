@@ -323,6 +323,8 @@ export class HeliconStore {
 
   constructor(path = ":memory:") {
     this.db = new DatabaseSync(path);
+    // Every editor window runs its own server on the one database, so wait out another's write.
+    this.db.exec("PRAGMA busy_timeout = 2000");
     this.db.exec(SCHEMA);
     this.migrate();
   }
@@ -444,6 +446,32 @@ export class HeliconStore {
       .prepare(`INSERT INTO settings (key, value) VALUES ('feed', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
       .run(JSON.stringify(next));
     return next;
+  }
+
+  /** What an editor-hosted page saved, as opaque strings only the page reads. */
+  getUiState(): Record<string, string> {
+    const rows = this.db.prepare(`SELECT key, value FROM settings WHERE key LIKE 'ui:%'`).all() as Row[];
+    return Object.fromEntries(rows.map((row) => [String(row["key"]).slice("ui:".length), String(row["value"])]));
+  }
+
+  /** Writes only the named entries, so windows sharing the database keep each other's; null removes one. */
+  setUiState(patch: Record<string, string | null>): void {
+    const put = this.db.prepare(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+    const drop = this.db.prepare(`DELETE FROM settings WHERE key = ?`);
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === null) {
+          drop.run(`ui:${key}`);
+        } else {
+          put.run(`ui:${key}`, value);
+        }
+      }
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   upsertProject(cwd: string): Project {

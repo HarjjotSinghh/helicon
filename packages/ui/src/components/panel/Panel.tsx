@@ -3,9 +3,11 @@ import { Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent, typ
 import { useApp, useController, useNow } from "../../app/context.js";
 import { useImeGuard } from "../../app/ime.js";
 import { SettingsPage, UsagePage } from "../../app/lazy.js";
-import { postToHost } from "../../app/host.js";
+import { isEditorHosted, postToHost } from "../../app/host.js";
 import { inFolder, usePanel } from "../../app/panel.js";
 import { basename, relativeTime } from "../../model/format.js";
+import { hashToRoute } from "../../model/controller.js";
+import { writeLocal } from "../../model/localState.js";
 import { STATUS_LABEL, threadStatus, type ThreadStatus } from "../../model/status.js";
 import type { SessionSummary } from "../../types.js";
 import { Composer, ComposerFooter } from "../composer/Composer.js";
@@ -115,6 +117,10 @@ function usePanelTabs(cwd: string | null): PanelTabs {
       return;
     }
     restored.current = true;
+    // The editor's New Thread command can be what opened the panel; the saved tabs must not replace it.
+    if (isEditorHosted() && hashToRoute(window.location.hash).kind === "new") {
+      return;
+    }
     const last = ids[ids.length - 1];
     if (!activeId && last && sessions[last]) {
       controller.openThread(last);
@@ -122,11 +128,7 @@ function usePanelTabs(cwd: string | null): PanelTabs {
   }, [loaded, ids, activeId, sessions, controller]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(key, JSON.stringify(ids));
-    } catch {
-      /* storage can be off in some webviews; tabs then last for the session only */
-    }
+    writeLocal(key, JSON.stringify(ids));
   }, [key, ids]);
 
   const close = (sessionId: string) => {
