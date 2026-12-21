@@ -710,6 +710,15 @@ describe("HeliconServer", () => {
       assert.equal((await live()).background, 2);
     });
 
+    it("takes the ended copy of an item when the history has both at one revision", async () => {
+      const { item, load, live } = await idleThread();
+      await load([workflow(1, "inProgress"), workflow(1, "completed")]);
+      assert.equal((await live()).background, 0);
+      item({ ...workflow(1, "inProgress"), itemId: "w2" });
+      await load([{ ...workflow(1, "completed"), itemId: "w2" }, { ...workflow(1, "inProgress"), itemId: "w2" }]);
+      assert.equal((await live()).background, 0, "an ended copy beats a live one of the same revision too");
+    });
+
     it("keeps the restored work when a live event lands while the history loads", async () => {
       const { item, load, live } = await idleThread();
       const other = { ...workflow(1, "inProgress"), itemId: "w2" };

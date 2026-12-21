@@ -42,8 +42,8 @@ function isRunning(item: Record<string, unknown>): boolean {
 }
 
 /**
- * Takes in one item. Revisions decide between two copies of it; between equal ones a live copy beats
- * one from `history`, and an ended one stays ended. Monitors are left out: they watch, they do not work.
+ * Takes in one item. Revisions decide between two copies of it; between equal ones an ended copy wins,
+ * as it does in the transcript, and otherwise a live copy beats one from `history`. Monitors are left out: they watch, they do not work.
  */
 export function recordBackground(work: BackgroundWork, item: Record<string, unknown>, history = false): void {
   const { itemId, kind } = item;
@@ -59,7 +59,8 @@ export function recordBackground(work: BackgroundWork, item: Record<string, unkn
   }
   const revision = typeof item["revision"] === "number" ? item["revision"] : 0;
   const known = work.items.get(itemId);
-  if (known && (revision < known.revision || (revision === known.revision && (history || !known.running)))) {
+  const stale = history && item["status"] === "inProgress";
+  if (known && (revision < known.revision || (revision === known.revision && (stale || !known.running)))) {
     return;
   }
   const callId = typeof item["callId"] === "string" ? item["callId"] : null;
