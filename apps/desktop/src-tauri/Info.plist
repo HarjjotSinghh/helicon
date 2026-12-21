@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Helicon records your voice when you use voice input, and Muse Code turns it into text.</string>
   <key>NSDocumentsFolderUsageDescription</key>
   <string>Helicon runs Muse Code in the project folders you add, and shows their files.</string>
   <key>NSDesktopFolderUsageDescription</key>

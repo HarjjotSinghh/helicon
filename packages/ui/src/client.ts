@@ -138,6 +138,10 @@ export interface HeliconClient {
   runShell(sessionId: string, command: string): Promise<void>;
   /** Runs a `!` command in the workspace from Helicon itself, for hosts that cannot run one. */
   runShellProxy(sessionId: string, command: string): Promise<import("./types.js").ShellRun>;
+  /** Whether the server's Muse can transcribe speech. Left out by a transport without voice input. */
+  voiceAvailable?(): Promise<boolean>;
+  /** Turns a 16 kHz mono 16-bit WAV clip into text. Meta's speech service does the work, so the clip leaves the machine. */
+  transcribe?(wav: Blob, signal: AbortSignal): Promise<string>;
   /** Branches a thread into a new one carrying every completed turn. */
   forkSession(sessionId: string): Promise<SessionSummary>;
   /** Opens an empty side chat beside a thread. Nothing in it flows back into the thread. */

@@ -60,6 +60,7 @@ import {
   sshServeArgs,
   type SshRunFn,
 } from "./ssh.js";
+import { VoiceError, clipPath, museHasVoice, readClip, runVoice, transcribeClip, type VoiceRunner } from "./voice.js";
 import { buildThreadTitlePrompt, deriveTitle, parseExecTitle, sanitizeThreadTitle } from "./threadTitles.js";
 import { importOmpUsage, resolveOmpSessionsDirs } from "./ompUsage.js";
 import {
@@ -189,6 +190,8 @@ export interface ServerOptions {
   shellRunner?: ShellRunner;
   /** Spawns `muse login` for the device-code route; a thin wrapper over `node:child_process` spawn by default. */
   loginSpawn?: LoginSpawn;
+  /** Runs `muse voice transcribe`; spawns the real one by default. */
+  voiceRunner?: VoiceRunner;
 }
 
 interface ManagedHost {
@@ -477,6 +480,9 @@ function errorInfo(error: unknown): { status: number; message: string; kind: str
     return { status: error.status, message, kind: null };
   }
   if (error instanceof FileError) {
+    return { status: error.status, message, kind: error.kind };
+  }
+  if (error instanceof VoiceError) {
     return { status: error.status, message, kind: error.kind };
   }
   if (error instanceof SyntaxError) {
@@ -806,6 +812,8 @@ export class HeliconServer {
   private unroutedByMethod = new Map<string, number>();
   /** Where Muse runs, once known; see `museRuntime`. */
   private runtimeKnown: MuseRuntime | null = null;
+  /** Whether muse can transcribe speech; see `voiceAvailable`. */
+  private voiceCache: { at: number; value: boolean } | null = null;
   private closed = false;
   private readonly options: Required<
     Omit<
@@ -856,6 +864,7 @@ export class HeliconServer {
       sshRun: options.sshRun ?? defaultSshRun,
       shellRunner: options.shellRunner ?? ((command, args) => runCapture(command, args, undefined, SHELL_TIMEOUT_MS)),
       loginSpawn: options.loginSpawn ?? defaultLoginSpawn,
+      voiceRunner: options.voiceRunner ?? runVoice,
     };
     this.opener = options.opener ?? defaultOpener(this.options.platform);
     this.tail = new ViewTail(
@@ -1176,6 +1185,14 @@ export class HeliconServer {
     }
     if (method === "GET" && path === "/api/env") {
       this.json(res, 200, await this.environment(url.searchParams.get("refresh") === "1"));
+      return true;
+    }
+    if (method === "GET" && path === "/api/voice") {
+      this.json(res, 200, { available: await this.voiceAvailable() });
+      return true;
+    }
+    if (method === "POST" && path === "/api/voice/transcribe") {
+      this.json(res, 200, { text: await this.transcribe(req, res) });
       return true;
     }
     if (method === "GET" && path === "/api/events") {
@@ -2355,6 +2372,54 @@ export class HeliconServer {
       return configured;
     }
     return (await this.environment(false)).musePath;
+  }
+
+  /** The muse voice input runs, or null when none is found. The found path means no login shell is needed to start it. */
+  private async voiceMusePath(): Promise<string | null> {
+    return (await this.cliMusePath()) ?? (await this.environment(false)).musePath;
+  }
+
+  /** Whether this muse has `muse voice transcribe`, asked again after a while since muse updates itself. */
+  private async voiceAvailable(): Promise<boolean> {
+    if (this.voiceCache && Date.now() - this.voiceCache.at < ENV_CACHE_MS) {
+      return this.voiceCache.value;
+    }
+    const musePath = await this.voiceMusePath();
+    let value = false;
+    if (musePath) {
+      const plan = planMuseCli({
+        platform: this.options.platform,
+        distro: await this.wslDistro(),
+        musePath,
+        args: ["--version"],
+        runtime: await this.museRuntime(),
+      });
+      const result = await this.options.exec(plan.command, plan.args);
+      value = result.exitCode === 0 && museHasVoice(result.stdout);
+    }
+    this.voiceCache = { at: Date.now(), value };
+    return value;
+  }
+
+  private async transcribe(req: IncomingMessage, res: ServerResponse): Promise<string> {
+    // A closed page must not leave muse listening to a clip nobody wants.
+    const abort = new AbortController();
+    res.on("close", () => abort.abort());
+    const clip = await readClip(req);
+    if (!(await this.voiceAvailable())) {
+      throw new VoiceError(409, "Voice input needs Muse Code 1.4.2 or newer.", "voiceUnavailable");
+    }
+    const { platform } = this.options;
+    const [musePath, distro, runtime] = [await this.voiceMusePath(), await this.wslDistro(), await this.museRuntime()];
+    return transcribeClip(
+      clip,
+      this.options.voiceRunner,
+      (file) => {
+        const path = clipPath(file, platform, runtime);
+        return path === null ? null : planMuseCli({ platform, distro, musePath, runtime, args: ["voice", "transcribe", path] });
+      },
+      abort.signal,
+    );
   }
 
   /** A workspace's skills as `muse skills list` reports them, kept for a minute. A failure comes back as `error`, never a throw. */

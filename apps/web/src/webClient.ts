@@ -110,22 +110,26 @@ function url(path: string): string {
 const CALL_TIMEOUT_MS = 60_000;
 /** A `!` command may run for two minutes on the server; the wait here has to outlast that. */
 const SHELL_TIMEOUT_MS = 150_000;
+/** The server gives a transcription two minutes. */
+const VOICE_TIMEOUT_MS = 130_000;
 /** Two missed heartbeats. The server sends one every 25s, so silence this long means the stream is gone. */
 const STREAM_IDLE_MS = 70_000;
 
-async function call<T>(method: string, path: string, body?: unknown, timeoutMs = CALL_TIMEOUT_MS): Promise<T> {
+/** A `Blob` body goes out as it is, under its own type; anything else goes out as JSON. */
+async function call<T>(method: string, path: string, body?: unknown, timeoutMs = CALL_TIMEOUT_MS, cancel?: AbortSignal): Promise<T> {
   let response: Response;
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), timeoutMs);
+  cancel?.addEventListener("abort", () => abort.abort(), { once: true });
   try {
     response = await fetch(url(path), {
       method,
       headers: {
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
+        ...(body === undefined ? {} : { "content-type": body instanceof Blob ? body.type : "application/json" }),
         // In a header rather than the URL, so it stays out of history, logs and shared links.
         ...(daemon.token ? { authorization: `Bearer ${daemon.token}` } : {}),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
       credentials: daemon.base ? "include" : "same-origin",
       signal: abort.signal,
     });
@@ -220,6 +224,14 @@ export class WebHeliconClient implements HeliconClient {
     // The server lets a command run for two minutes, so this must outlast that rather than abandon it early.
     const result = await call<{ run: ShellRun }>("POST", `/api/sessions/${enc(sessionId)}/shell-proxy`, { command }, SHELL_TIMEOUT_MS);
     return result.run;
+  }
+
+  async voiceAvailable(): Promise<boolean> {
+    return (await call<{ available: boolean }>("GET", "/api/voice")).available;
+  }
+
+  async transcribe(wav: Blob, signal: AbortSignal): Promise<string> {
+    return (await call<{ text: string }>("POST", "/api/voice/transcribe", wav, VOICE_TIMEOUT_MS, signal)).text;
   }
 
   async listSessions(options?: { archived?: boolean }): Promise<SessionSummary[]> {

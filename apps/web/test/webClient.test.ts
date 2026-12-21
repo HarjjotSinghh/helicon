@@ -203,6 +203,26 @@ describe("web client", () => {
     assert.deepEqual(JSON.parse(String(patch?.init?.body)), { catchUp: true });
   });
 
+  it("sends a recording as raw audio with the token, and lets it be cancelled", async () => {
+    const world = browser({ stored: { "helicon:daemon": JSON.stringify({ base: "", token: "secret" }) } });
+    const { WebHeliconClient } = await freshClient();
+    const cancel = new AbortController();
+    const wav = new Blob([new Uint8Array(4)], { type: "audio/wav" });
+
+    await new WebHeliconClient().transcribe(wav, cancel.signal);
+
+    const sent = world.calls.at(-1);
+    const headers = sent?.init?.headers as Record<string, string>;
+    assert.equal(sent?.url, "/api/voice/transcribe");
+    assert.equal(sent?.init?.method, "POST");
+    assert.equal(headers["content-type"], "audio/wav");
+    assert.equal(headers["authorization"], "Bearer secret");
+    assert.equal(sent?.init?.body, wav);
+    assert.equal(sent?.init?.signal?.aborted, false);
+    cancel.abort();
+    assert.equal(sent?.init?.signal?.aborted, true);
+  });
+
   it("rebuilds a stream that has gone quiet", async () => {
     browser();
     const { WebHeliconClient } = await freshClient();

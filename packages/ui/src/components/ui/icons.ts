@@ -68,6 +68,7 @@ export { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/csr/MagnifyingGl
 export { MagnifyingGlassMinusIcon } from "@phosphor-icons/react/dist/csr/MagnifyingGlassMinus";
 export { MagnifyingGlassPlusIcon } from "@phosphor-icons/react/dist/csr/MagnifyingGlassPlus";
 export { MinusIcon } from "@phosphor-icons/react/dist/csr/Minus";
+export { MicrophoneIcon } from "@phosphor-icons/react/dist/csr/Microphone";
 export { MonitorIcon } from "@phosphor-icons/react/dist/csr/Monitor";
 export { MoonIcon } from "@phosphor-icons/react/dist/csr/Moon";
 export { NotePencilIcon } from "@phosphor-icons/react/dist/csr/NotePencil";

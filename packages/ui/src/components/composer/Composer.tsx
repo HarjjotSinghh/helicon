@@ -33,6 +33,8 @@ import { ContextMeter } from "./ContextPanel.js";
 import { SlashMenu, slashOptionId, type SlashMenuState } from "./SlashMenu.js";
 import { SwapIcon } from "../ui/sourced.js";
 import { FOCUS_HOME } from "../../app/a11y.js";
+import { insertTranscript } from "../../model/dictation.js";
+import { VoiceButton, VoiceError, useVoiceInput } from "./voice.js";
 
 const DRAFT_PREFIX = "helicon.draft.";
 
@@ -228,6 +230,34 @@ export function Composer(props: ComposerProps) {
     }
   }, [props.autoFocus, props.readOnly, props.sessionId, props.cwd]);
 
+  // Speech goes into the draft at the cursor, wherever that is by the time the text arrives. It never sends.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const focusDraft = (at?: number) =>
+    requestAnimationFrame(() => {
+      const el = ref.current;
+      // Not if the user has moved on to something else on the page meanwhile.
+      if (el && (document.activeElement === document.body || rootRef.current?.contains(document.activeElement))) {
+        el.focus();
+        if (at !== undefined) {
+          el.setSelectionRange(at, at);
+        }
+      }
+    });
+  const voice = useVoiceInput({
+    draftKey,
+    disabled: props.readOnly,
+    root: rootRef,
+    onText: (transcript) => {
+      const el = ref.current;
+      if (el) {
+        const next = insertTranscript(el.value, el.selectionStart, el.selectionEnd, transcript);
+        setText(next.text);
+        setCaret(next.caret);
+        focusDraft(next.caret);
+      }
+    },
+  });
+
   const submit = async (steer: boolean) => {
     if ((!hasText && files.length === 0) || props.readOnly || starting) {
       return;
@@ -374,6 +404,7 @@ export function Composer(props: ComposerProps) {
 
   return (
     <div
+      ref={rootRef}
       className={cn(
         "relative min-w-0 max-w-full rounded-[18px] bg-raised shadow-[0_0_0_1px_var(--border-strong),0_1px_2px_oklch(0_0_0/0.05)] transition-shadow duration-150 ease-out focus-within:shadow-[0_0_0_1px_color-mix(in_oklch,var(--fg)_30%,transparent),0_2px_8px_-2px_oklch(0_0_0/0.12)]",
         props.readOnly && "opacity-75",
@@ -444,6 +475,9 @@ export function Composer(props: ComposerProps) {
         onChange={(event) => {
           setText(event.currentTarget.value);
           setCaret(event.currentTarget.selectionStart);
+          if (voice?.state.phase === "error") {
+            voice.cancel();
+          }
           if (!event.currentTarget.value.startsWith("/")) {
             setDismissed(null);
           }
@@ -460,6 +494,7 @@ export function Composer(props: ComposerProps) {
           shell ? "pt-1.5 font-mono text-sm" : "pt-3.5",
         )}
       />
+      {voice ? <VoiceError voice={voice} onDismissed={() => focusDraft()} /> : null}
       <div className="flex min-w-0 flex-wrap items-center gap-0.5 px-2 pb-2">
         {/* The new-thread composer sits high, so its menus open downward; they still flip when there is no room. */}
         <AttachButton onFiles={(picked) => addFiles(Array.from(picked))} disabled={props.readOnly || files.length >= MAX_FILES} />
@@ -471,39 +506,43 @@ export function Composer(props: ComposerProps) {
         {props.sessionId ? <SpeedReadout sessionId={props.sessionId} /> : null}
         {props.sessionId ? <CostMeter sessionId={props.sessionId} /> : null}
         {props.sessionId ? <ContextMeter sessionId={props.sessionId} /> : null}
-        {props.running && props.sessionId && hasText ? (
-          <Tip label="Stop the turn" shortcut={["Esc"]}>
-            <IconButton size="md" label="Stop the turn" disabled={stopping} onClick={() => void controller.stop(props.sessionId as string)}>
-              <SquareIcon weight="fill" size={11} />
-            </IconButton>
-          </Tip>
-        ) : null}
-        <Tip label={sendLabel} shortcut={[showStop ? "Esc" : "Enter"]}>
-          <button
-            type="button"
-            aria-label={
-              showStop ? "Stop the turn" : shell ? "Run command" : props.running ? (steerByDefault ? "Steer turn" : "Queue message") : "Send message"
-            }
-            disabled={showStop ? stopping : (!hasText && files.length === 0) || props.readOnly || starting}
-            onClick={() =>
-              showStop ? void controller.stop(props.sessionId as string) : void submit(resolveSteer(props.running, false, steerByDefault))
-            }
-            className={cn(
-              "ml-1 inline-flex size-8 shrink-0 items-center justify-center rounded-full transition-[transform,background-color,color] duration-150 active:scale-95",
-              showStop ? "bg-inverse text-inverse-fg" : "bg-accent text-accent-fg hover:bg-accent-hover disabled:bg-active disabled:text-subtle",
-            )}
-          >
-            <SwapIcon value={starting || stopping ? "busy" : showStop ? "stop" : "send"}>
-              {starting || stopping ? (
-                <Spinner size={13} />
-              ) : showStop ? (
+        {/* One group, so a narrow composer wraps them together and Send stays at the right edge. */}
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {voice ? <VoiceButton voice={voice} onCancelled={() => focusDraft()} /> : null}
+          {props.running && props.sessionId && hasText ? (
+            <Tip label="Stop the turn" shortcut={["Esc"]}>
+              <IconButton size="md" label="Stop the turn" disabled={stopping} onClick={() => void controller.stop(props.sessionId as string)}>
                 <SquareIcon weight="fill" size={11} />
-              ) : (
-                <ArrowUpIcon size={16} />
+              </IconButton>
+            </Tip>
+          ) : null}
+          <Tip label={sendLabel} shortcut={[showStop ? "Esc" : "Enter"]}>
+            <button
+              type="button"
+              aria-label={
+                showStop ? "Stop the turn" : shell ? "Run command" : props.running ? (steerByDefault ? "Steer turn" : "Queue message") : "Send message"
+              }
+              disabled={showStop ? stopping : (!hasText && files.length === 0) || props.readOnly || starting}
+              onClick={() =>
+                showStop ? void controller.stop(props.sessionId as string) : void submit(resolveSteer(props.running, false, steerByDefault))
+              }
+              className={cn(
+                "ml-1 inline-flex size-8 shrink-0 items-center justify-center rounded-full transition-[transform,background-color,color] duration-150 active:scale-95",
+                showStop ? "bg-inverse text-inverse-fg" : "bg-accent text-accent-fg hover:bg-accent-hover disabled:bg-active disabled:text-subtle",
               )}
-            </SwapIcon>
-          </button>
-        </Tip>
+            >
+              <SwapIcon value={starting || stopping ? "busy" : showStop ? "stop" : "send"}>
+                {starting || stopping ? (
+                  <Spinner size={13} />
+                ) : showStop ? (
+                  <SquareIcon weight="fill" size={11} />
+                ) : (
+                  <ArrowUpIcon size={16} />
+                )}
+              </SwapIcon>
+            </button>
+          </Tip>
+        </div>
       </div>
     </div>
   );
