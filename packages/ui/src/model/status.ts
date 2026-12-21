@@ -50,7 +50,8 @@ export function threadStatus(session: SessionSummary, ctx: StatusContext): Threa
     return "input";
   }
   const running = fold ? fold.activeTurnId !== null : Boolean(session.live?.activeTurnId);
-  if (running) {
+  // Work can outlive its turn. Only the server knows it is still held by a live host; a fold keeps what it last saw.
+  if (running || (session.live?.background ?? 0) > 0) {
     return "running";
   }
   // A monitor keeps watching after the turn ends; say so rather than calling the thread idle.

@@ -131,8 +131,12 @@ describe("background tasks", () => {
       item("b", { background: false }),
       item("c", { background: true, status: "completed" }),
       item("d", { kind: "subagent", background: true }),
+      item("e", { releaseCause: "automaticYield" }),
+      item("f", { releaseCause: "automaticYield", status: "completed" }),
+      item("g", { visibleOutput: '{\n  "execution_state": "background_running"\n}' }),
+      item("h", { visibleOutput: '{"output": "\\"execution_state\\": \\"background_running\\""}' }),
     ].map((i): ViewEvent => ({ at: 1, method: "item/completed", params: { sessionId: "s1", item: i } }));
     const fold: ThreadFold = applyEvents(base, events);
-    assert.deepEqual(backgroundTasks(fold), ["a"]);
+    assert.deepEqual(backgroundTasks(fold), ["a", "e", "g"]);
   });
 });

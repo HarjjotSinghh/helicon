@@ -41,6 +41,8 @@ export interface LiveView {
   goal?: Goal | null;
   /** Monitors still watching in the background, for threads the UI has not opened. Older servers leave it out. */
   monitors?: number;
+  /** Workflows, subagents and commands still running after the turn that started them. Older servers leave it out. */
+  background?: number;
 }
 
 export interface SessionSummary {
@@ -116,6 +118,8 @@ export interface MspItem {
   failureKind?: string;
   failureReason?: string;
   background?: boolean;
+  /** `toolCall`: `automaticYield` when Muse let go of a slow call by itself, which then runs on (Muse 1.4.28+). */
+  releaseCause?: string;
   summary?: string[];
   commandText?: string;
   exitCode?: number;
