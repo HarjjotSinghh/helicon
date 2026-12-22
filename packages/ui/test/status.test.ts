@@ -49,6 +49,17 @@ describe("threadStatus", () => {
     assert.equal(threadStatus(failed, { baseline: BASE, active: false }), "failed");
   });
 
+  it("is working while a finished turn's background work runs on, open or not", () => {
+    const ctx = { baseline: BASE, active: false };
+    const fold = applyEvent(emptyFold(), { method: "turn/completed", params: { turnId: "t", terminal: "completed" } });
+    for (const context of [ctx, { ...ctx, fold }, { ...ctx, fold, active: true }]) {
+      assert.equal(threadStatus(session("a", {}, { background: 1, lastTerminal: "completed" }), context), "running");
+      assert.notEqual(threadStatus(session("a", {}, { background: 0, lastTerminal: "completed" }), context), "running");
+      assert.notEqual(threadStatus(session("a", {}, { lastTerminal: "completed" }), context), "running", "an older server says nothing");
+    }
+    assert.equal(threadStatus(session("a", {}, { background: 1, pendingApprovals: 1 }), ctx), "approval");
+  });
+
   it("prefers the live fold over the server summary once a thread is open", () => {
     const s = session("a", {}, { activeTurnId: "t-old" });
     const fold = applyEvent(emptyFold(), { method: "turn/completed", params: { turnId: "t-old", terminal: "completed" } });

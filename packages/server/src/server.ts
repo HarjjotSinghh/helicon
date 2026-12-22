@@ -61,6 +61,7 @@ import {
   sshServeArgs,
   type SshRunFn,
 } from "./ssh.js";
+import { backgroundCount, noBackgroundWork, recordBackground, type BackgroundWork } from "./background.js";
 import { buildThreadTitlePrompt, deriveTitle, parseExecTitle, sanitizeThreadTitle } from "./threadTitles.js";
 import { importOmpUsage, resolveOmpSessionsDirs } from "./ompUsage.js";
 import {
@@ -224,6 +225,8 @@ interface LiveState {
   goalSeq: number;
   /** Monitors the agent started that are still watching (a `monitor` tool call in progress), by item id. */
   monitors: Set<string>;
+  /** Replaced rather than emptied when a session is lost, so a load that began before cannot write into it. */
+  background: BackgroundWork;
 }
 
 export interface LiveView {
@@ -236,6 +239,8 @@ export interface LiveView {
   goal: GoalBlock | null;
   /** How many monitors are watching in the background; the thread can be idle while they do. */
   monitors: number;
+  /** Workflows, subagents and commands still running after the turn that started them. */
+  background: number;
 }
 
 /** A `session/goalChanged` goal: null clears it; undefined means the block is not a goal (no objective). */
@@ -1414,7 +1419,7 @@ export class HeliconServer {
         const title = typeof body["title"] === "string" ? body["title"].trim().slice(0, 200) : undefined;
         const settled = typeof body["settled"] === "boolean" ? body["settled"] : undefined;
         if (settled === true && this.isBusy(sessionId)) {
-          throw new HttpError(409, "Stop the running turn and answer its requests before settling this thread.");
+          throw new HttpError(409, "Stop the running work and answer its requests before settling this thread.");
         }
         if (title && title !== found.session.title) {
           await this.renameInMuse(sessionId, title);
@@ -2105,6 +2110,7 @@ export class HeliconServer {
         goal: null,
         goalSeq: 0,
         monitors: new Set(),
+        background: noBackgroundWork(),
       };
       this.live.set(sessionId, state);
     }
@@ -2125,6 +2131,7 @@ export class HeliconServer {
       lastError: state.lastError,
       goal: state.goal,
       monitors: state.monitors.size,
+      background: backgroundCount(state.background),
     };
   }
 
@@ -2157,7 +2164,9 @@ export class HeliconServer {
 
   private isBusy(sessionId: string): boolean {
     const live = this.live.get(sessionId);
-    return Boolean(live && (live.activeTurnId || live.pendingApprovals.size > 0 || live.pendingInputs.size > 0));
+    return Boolean(
+      live && (live.activeTurnId || live.pendingApprovals.size > 0 || live.pendingInputs.size > 0 || backgroundCount(live.background) > 0),
+    );
   }
 
   /** New activity wakes a settled thread, and lifts a manual "keep active" so auto-settle can apply again. */
@@ -2940,11 +2949,16 @@ export class HeliconServer {
     let readOnlyReason: string | null = null;
     let msp: Record<string, unknown> | null = null;
     let resumedAs: SessionRecordView | undefined;
+    // Set once this host holds the session. Muse closes work lost with an earlier host before it answers
+    // the resume, so only then does "in progress" in the history mean still running. A session another
+    // host holds gives no such word, and no event would ever end the work here.
+    let background: BackgroundWork | null = null;
     try {
       const resumed = await manager.resumeSession(sessionId, true);
       msp = asRecord(asRecord(resumed)?.["session"]);
       resumedAs = recordView(resumed);
       this.sessionHosts.set(sessionId, host.key);
+      background = this.liveFor(sessionId).background;
     } catch (error) {
       const info = errorInfo(error);
       // Only another host holding the session makes it read-only here; any other failure is real and surfaces.
@@ -3001,6 +3015,12 @@ export class HeliconServer {
     for (const event of events) {
       if (event.method === "session/tokenUsage") {
         this.recordUsage(sessionId, event.params);
+      }
+    }
+    for (const event of background ? events : []) {
+      const item = asRecord(event.params["item"]);
+      if (background && item) {
+        recordBackground(background, item, true);
       }
     }
     // The history's last goal change is the goal as of now, unless a live one arrived while this load ran.
@@ -3404,6 +3424,10 @@ export class HeliconServer {
       this.tail.forget(sessionId);
       this.effortApplied.delete(sessionId);
       const live = this.live.get(sessionId);
+      const working = live ? backgroundCount(live.background) > 0 : false;
+      if (live) {
+        live.background = noBackgroundWork();
+      }
       if (live && (live.activeTurnId || live.pendingApprovals.size || live.pendingInputs.size)) {
         live.activeTurnId = null;
         live.turnStartedAt = null;
@@ -3411,6 +3435,8 @@ export class HeliconServer {
         live.pendingInputs.clear();
         live.lastTerminal = "failed";
         live.lastError = lastError;
+        this.emitStatus(sessionId);
+      } else if (working) {
         this.emitStatus(sessionId);
       }
     }
@@ -3798,12 +3824,13 @@ export class HeliconServer {
         break;
       }
       case "session/closed": {
-        changed = live.activeTurnId !== null || live.pendingApprovals.size > 0 || live.pendingInputs.size > 0 || live.monitors.size > 0;
+        changed = live.activeTurnId !== null || live.pendingApprovals.size > 0 || live.pendingInputs.size > 0 || live.monitors.size > 0 || backgroundCount(live.background) > 0;
         live.activeTurnId = null;
         live.turnStartedAt = null;
         live.pendingApprovals.clear();
         live.pendingInputs.clear();
         live.monitors.clear();
+        live.background = noBackgroundWork();
         this.sessionHosts.delete(sessionId);
         this.tail.forget(sessionId);
         break;
@@ -3848,6 +3875,10 @@ export class HeliconServer {
             }
             changed = live.monitors.size !== before;
           }
+        } else if (item) {
+          const before = backgroundCount(live.background);
+          recordBackground(live.background, item);
+          changed = backgroundCount(live.background) !== before;
         }
         break;
       }

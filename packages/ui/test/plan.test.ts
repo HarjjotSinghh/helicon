@@ -131,8 +131,27 @@ describe("background tasks", () => {
       item("b", { background: false }),
       item("c", { background: true, status: "completed" }),
       item("d", { kind: "subagent", background: true }),
+      item("e", { releaseCause: "automaticYield" }),
+      item("f", { releaseCause: "automaticYield", status: "completed" }),
+      item("g", { visibleOutput: '{\n  "execution_state": "background_running"\n}' }),
+      item("h", { visibleOutput: '{"output": "\\"execution_state\\": \\"background_running\\""}' }),
     ].map((i): ViewEvent => ({ at: 1, method: "item/completed", params: { sessionId: "s1", item: i } }));
     const fold: ThreadFold = applyEvents(base, events);
-    assert.deepEqual(backgroundTasks(fold), ["a"]);
+    assert.deepEqual(backgroundTasks(fold), ["a", "e", "g"]);
+  });
+
+  it("drops a call Muse reported finished in an item of its own", () => {
+    const events = [
+      { itemId: "a", kind: "toolCall", status: "inProgress", revision: 1, callId: "c1", releaseCause: "automaticYield" },
+      { itemId: "b", kind: "toolCall", status: "inProgress", revision: 1, callId: "c2", background: true },
+      {
+        itemId: "n",
+        kind: "backgroundTerminalCompletion",
+        status: "completed",
+        revision: 1,
+        backgroundTerminalCompletion: { command: "npm test", output: "ok", outputTruncated: false, terminalStatus: "completed", toolCallId: "c1" },
+      },
+    ].map((item): ViewEvent => ({ at: 1, method: "item/completed", params: { sessionId: "s1", item } }));
+    assert.deepEqual(backgroundTasks(applyEvents(emptyFold(), events)), ["b"]);
   });
 });

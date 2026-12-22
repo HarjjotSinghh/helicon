@@ -304,7 +304,7 @@ function HiddenCardsButton(props: { sessionId: string; running: boolean }) {
     if (hidden.includes(`goal:${props.sessionId}`) && goalView(fold) !== null) {
       out.push("goal");
     }
-    if (hidden.includes(`tasks:${props.sessionId}`) && backgroundTasks(fold).length > 0) {
+    if (hidden.includes(`tasks:${props.sessionId}`) && s.sessions[props.sessionId]?.live?.background !== 0 && backgroundTasks(fold).length > 0) {
       out.push("background tasks");
     }
     return out.join(", ");
@@ -384,7 +384,8 @@ function BackgroundTasks(props: { sessionId: string }) {
   const controller = useController();
   const count = useApp((s) => {
     const fold = s.threads[props.sessionId]?.fold;
-    return fold ? backgroundTasks(fold).length : 0;
+    // A lost host sends no word about its tasks, so the server's zero outranks what the fold last saw.
+    return fold && s.sessions[props.sessionId]?.live?.background !== 0 ? backgroundTasks(fold).length : 0;
   });
   const busy = useApp((s) => Boolean(s.busy[`task:${props.sessionId}:all`]));
   const hidden = useApp((s) => s.prefs.hiddenCards.includes(`tasks:${props.sessionId}`));

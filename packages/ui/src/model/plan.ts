@@ -1,4 +1,4 @@
-import type { PlanUsage, PlanWindow } from "../types.js";
+import type { MspItem, PlanUsage, PlanWindow } from "../types.js";
 import { formatDuration, humanize } from "./format.js";
 import type { ThreadFold } from "./fold.js";
 
@@ -103,12 +103,28 @@ export function planView(usage: PlanUsage | null, now: number): PlanView | null 
   };
 }
 
+/** Whether a tool call runs on by itself: sent to the background, let go by Muse, or a shell command that outlived its wait. */
+function isLetGo(item: MspItem): boolean {
+  return (
+    item.background === true ||
+    item.releaseCause === "automaticYield" ||
+    /"execution_state":\s*"background_running"/.test(item.visibleOutput ?? "")
+  );
+}
+
 /** Tool calls in a thread still running in the background, which `task/stopAll` would stop. */
 export function backgroundTasks(fold: ThreadFold): string[] {
   const ids: string[] = [];
+  // Muse can report a command finished in an item of its own and leave the call in progress.
+  const finished = new Set<string>();
+  for (const item of fold.items.values()) {
+    if (item.backgroundTerminalCompletion) {
+      finished.add(item.backgroundTerminalCompletion.toolCallId);
+    }
+  }
   for (const id of fold.order) {
     const item = fold.items.get(id);
-    if (item?.kind === "toolCall" && item.background === true && item.status === "inProgress") {
+    if (item?.kind === "toolCall" && item.status === "inProgress" && isLetGo(item) && !(item.callId && finished.has(item.callId))) {
       ids.push(id);
     }
   }

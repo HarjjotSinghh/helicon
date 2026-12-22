@@ -271,6 +271,9 @@ export class HeliconController {
   private readonly loading = new Map<string, ViewEvent[]>();
   /** Thread loads in flight, so overlapping reloads of one session coalesce onto a single buffer. */
   private readonly inflightLoads = new Map<string, Promise<void>>();
+  /** Counts live states the server pushed, and which one was each session's last, to tell a newer one from an answer asked for before it. */
+  private statusSeq = 0;
+  private readonly statusSeen = new Map<string, number>();
   /** Keys of prompt deliveries still waiting for the server, so a double-sent draft turns once. */
   private readonly inflightSends = new Set<string>();
   private readonly disposers: (() => void)[] = [];
@@ -514,13 +517,22 @@ export class HeliconController {
     return this.refreshing;
   }
 
+  /** A session from an answer, with any live state pushed since the asking (`asked`) kept: nothing would push it again. */
+  private withPushedLive(s: AppState, session: SessionSummary, asked: number): SessionSummary {
+    const known = s.sessions[session.sessionId];
+    return known && (this.statusSeen.get(session.sessionId) ?? 0) > asked ? { ...session, live: known.live } : session;
+  }
+
   private async loadLists(): Promise<void> {
+    const asked = this.statusSeq;
     const [projects, sessions] = await Promise.all([this.client.listProjects(), this.client.listSessions()]);
-    const byId: Record<string, SessionSummary> = {};
-    for (const session of sessions) {
-      byId[session.sessionId] = session;
-    }
-    this.update((s) => ({ ...s, projects, sessions: byId, sessionsLoaded: true }));
+    this.update((s) => {
+      const byId: Record<string, SessionSummary> = {};
+      for (const session of sessions) {
+        byId[session.sessionId] = this.withPushedLive(s, session, asked);
+      }
+      return { ...s, projects, sessions: byId, sessionsLoaded: true };
+    });
   }
 
   private scheduleRefresh(): void {
@@ -779,6 +791,7 @@ export class HeliconController {
 
   private async reloadThread(sessionId: string): Promise<void> {
     const existing = this.state.threads[sessionId];
+    const asked = this.statusSeq;
     this.loading.set(sessionId, []);
     this.setThread(sessionId, { ...(existing ?? blankThread()), load: "loading", error: null });
     try {
@@ -810,7 +823,7 @@ export class HeliconController {
             stalled: wasStalled && fold.activeTurnId !== null,
           },
         },
-        sessions: load.session ? { ...s.sessions, [sessionId]: load.session } : s.sessions,
+        sessions: load.session ? { ...s.sessions, [sessionId]: this.withPushedLive(s, load.session, asked) } : s.sessions,
       }));
       // Whatever was already waiting when the thread opened counts too, not only what arrives next.
       this.autoAllow([sessionId]);
@@ -872,6 +885,7 @@ export class HeliconController {
           this.scheduleRefresh();
           break;
         }
+        this.statusSeen.set(event.sessionId, ++this.statusSeq);
         // Held onto before the update overwrites it: what changed is the entire question.
         const before = known.live;
         this.update((s) => {
@@ -3329,7 +3343,11 @@ export class HeliconController {
     this.patchFold(sessionId, (f) => ({ ...f, meta: { ...f.meta, ...patch } }));
   }
 
+  /** Titles, pins and shelving never change the live state, so an answer or an undo keeps the one shown now. */
   private upsertSession(session: SessionSummary): void {
-    this.update((s) => ({ ...s, sessions: { ...s.sessions, [session.sessionId]: session } }));
+    this.update((s) => {
+      const live = s.sessions[session.sessionId]?.live ?? session.live;
+      return { ...s, sessions: { ...s.sessions, [session.sessionId]: { ...session, live } } };
+    });
   }
 }

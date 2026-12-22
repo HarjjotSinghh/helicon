@@ -788,6 +788,210 @@ describe("HeliconServer", () => {
     assert.equal(session.live.monitors, 0, "a closed session has nothing watching");
   });
 
+  describe("background work", () => {
+    // The shapes Muse Code 1.5.1 sends, cut to the fields that matter here.
+    const workflow = (revision: number, status: string, extra: Record<string, unknown> = {}) => ({
+      itemId: "w1",
+      kind: "workflow",
+      turnId: "t1",
+      workflowRunId: "run-1",
+      revision,
+      status,
+      ...extra,
+    });
+    const command = (revision: number, status: string, extra: Record<string, unknown> = {}) => ({
+      itemId: "b1",
+      kind: "toolCall",
+      tool: "bash",
+      turnId: "t1",
+      callId: "call-1",
+      revision,
+      status,
+      ...extra,
+    });
+    const YIELDED = { visibleOutput: '{\n  "chunk_id": "exec-1-1",\n  "execution_state": "background_running",\n  "session_id": 1\n}' };
+    const event = (item: Record<string, unknown>) => ({ method: item["status"] === "inProgress" ? "item/updated" : "item/completed", params: { sessionId: "s1", item } });
+
+    async function idleThread() {
+      const connection = new FakeConnection();
+      const probe: FactoryProbe = { targets: [], exits: [] };
+      connection.replies.set("session/start", { session: { sessionId: "s1" } });
+      connection.replies.set("session/resume", { session: { sessionId: "s1", status: "idle", activeTurnId: null } });
+      connection.replies.set("view/page", { events: [], nextCursor: null });
+      const { base } = await start(connection, { hostFactory: fakeFactory(connection, probe) });
+      await send(base, "/api/sessions", { cwd: "/work/proj" });
+      const item = (value: Record<string, unknown>) => connection.notify(event(value).method, event(value).params);
+      const turn = (during: () => void) => {
+        connection.notify("turn/started", { sessionId: "s1", turnId: "t1", sourceRange: RANGE });
+        during();
+        connection.notify("turn/completed", { sessionId: "s1", turnId: "t1", terminal: "completed" });
+      };
+      const live = async () => (await get(base, "/api/sessions")).sessions[0].live;
+      /** Loads the thread from a history holding `items`; `during` runs after Muse read it and before the reply lands. */
+      const load = async (items: Record<string, unknown>[], during: () => void = () => undefined) => {
+        connection.replies.set("view/page", async () => {
+          const events = items.map(event);
+          during();
+          return { events, nextCursor: null };
+        });
+        return (await send(base, "/api/sessions/s1/resume", {})).json as { readOnly: boolean };
+      };
+      return { connection, probe, base, item, turn, live, load };
+    }
+
+    for (const ending of ["completed", "cancelled", "failed"]) {
+      it(`counts a workflow that outlives its turn until it is ${ending}`, async () => {
+        const { base, item, turn, live } = await idleThread();
+        turn(() => item(workflow(1, "inProgress")));
+        assert.equal((await live()).activeTurnId, null);
+        assert.equal((await live()).background, 1);
+        assert.equal((await send(base, "/api/sessions/s1", { settled: true }, "PATCH")).status, 409, "a thread at work is not settled");
+
+        item(workflow(2, ending));
+        assert.equal((await live()).background, 0);
+        item(workflow(1, "inProgress"));
+        assert.equal((await live()).background, 0, "an older copy does not bring it back");
+        assert.equal((await send(base, "/api/sessions/s1", { settled: true }, "PATCH")).status, 200);
+      });
+    }
+
+    it("does not count a paused workflow, or a workflow's own subagents twice", async () => {
+      const { item, live } = await idleThread();
+      const child = { itemId: "a1", kind: "subagent", turnId: "t1", workflowRunId: "run-1", controlStatus: "running", revision: 1, status: "inProgress" };
+      item(workflow(1, "inProgress"));
+      item(child);
+      assert.equal((await live()).background, 1);
+      item(workflow(2, "inProgress", { paused: true }));
+      assert.equal((await live()).background, 0);
+      item(workflow(3, "inProgress"));
+      assert.equal((await live()).background, 1);
+      // Muse 1.5.1 cancels the workflow and never closes the child's item.
+      item({ ...child, controlStatus: "resultReady", revision: 2 });
+      item(workflow(4, "cancelled"));
+      assert.equal((await live()).background, 0);
+    });
+
+    it("counts a subagent the thread started itself until its result is in", async () => {
+      const { item, live } = await idleThread();
+      const agent = (revision: number, controlStatus: string) => ({ itemId: "a1", kind: "subagent", turnId: "t1", controlStatus, revision, status: "inProgress" });
+      item(agent(1, "accepted"));
+      assert.equal((await live()).background, 1);
+      item(agent(2, "running"));
+      assert.equal((await live()).background, 1);
+      item(agent(3, "resultReady"));
+      assert.equal((await live()).background, 0);
+    });
+
+    it("counts commands left running, however they were let go", async () => {
+      for (const mark of [{ background: true }, { releaseCause: "automaticYield" }, YIELDED]) {
+        const { item, turn, live } = await idleThread();
+        turn(() => {
+          item(command(1, "inProgress"));
+          item(command(2, "inProgress", mark));
+        });
+        assert.equal((await live()).background, 1, JSON.stringify(mark));
+        item(command(3, "completed", mark));
+        assert.equal((await live()).background, 0, JSON.stringify(mark));
+      }
+    });
+
+    it("does not count foreground commands or monitors", async () => {
+      const { item, turn, live } = await idleThread();
+      turn(() => {
+        item(command(1, "inProgress"));
+        item({ ...command(1, "inProgress", { background: true }), itemId: "m1", callId: "call-2", tool: "monitor" });
+      });
+      assert.equal((await live()).background, 0);
+      assert.equal((await live()).monitors, 1);
+    });
+
+    it("takes a command's completion notice as its end", async () => {
+      const { item, live } = await idleThread();
+      item(command(2, "inProgress", YIELDED));
+      assert.equal((await live()).background, 1);
+      item({ itemId: "n1", kind: "backgroundTerminalCompletion", revision: 1, status: "completed", backgroundTerminalCompletion: { toolCallId: "call-1", terminalStatus: "completed" } });
+      assert.equal((await live()).background, 0);
+    });
+
+    it("drops the work when its host dies without a word about it, or closes the session", async () => {
+      const { connection, probe, item, turn, live } = await idleThread();
+      turn(() => {
+        item(workflow(1, "inProgress"));
+        item(command(2, "inProgress", YIELDED));
+      });
+      assert.equal((await live()).background, 2);
+      probe.exits[0]?.({ code: null, signal: "SIGKILL" });
+      assert.equal((await live()).background, 0);
+      assert.equal((await live()).lastTerminal, "completed", "the turn itself had finished");
+
+      item(workflow(2, "inProgress"));
+      assert.equal((await live()).background, 1);
+      connection.notify("session/closed", { sessionId: "s1", reason: "hostShutdown" });
+      assert.equal((await live()).background, 0);
+    });
+
+    it("restores what a session this host holds still has running", async () => {
+      const { load, live } = await idleThread();
+      await load([workflow(1, "inProgress"), command(1, "inProgress"), command(2, "inProgress", YIELDED), { ...workflow(1, "inProgress"), itemId: "w2" }, { ...workflow(2, "completed"), itemId: "w2" }]);
+      assert.equal((await live()).background, 2);
+    });
+
+    it("takes the ended copy of an item when the history has both at one revision", async () => {
+      const { item, load, live } = await idleThread();
+      await load([workflow(1, "inProgress"), workflow(1, "completed")]);
+      assert.equal((await live()).background, 0);
+      item({ ...workflow(1, "inProgress"), itemId: "w2" });
+      await load([{ ...workflow(1, "completed"), itemId: "w2" }, { ...workflow(1, "inProgress"), itemId: "w2" }]);
+      assert.equal((await live()).background, 0, "an ended copy beats a live one of the same revision too");
+    });
+
+    it("keeps the restored work when a live event lands while the history loads", async () => {
+      const { item, load, live } = await idleThread();
+      const other = { ...workflow(1, "inProgress"), itemId: "w2" };
+      await load([workflow(1, "inProgress"), other, command(2, "inProgress", YIELDED)], () => {
+        item(workflow(2, "cancelled"));
+        item({ ...workflow(1, "inProgress"), itemId: "w3" });
+      });
+      assert.equal((await live()).background, 3, "w1 was cancelled; w2, w3 and the command run on");
+      item({ ...other, revision: 2, status: "completed" });
+      assert.equal((await live()).background, 2);
+    });
+
+    it("does not bring back a command that finished while the history loads", async () => {
+      const { item, load, live } = await idleThread();
+      await load([command(2, "inProgress", YIELDED)], () => item(command(3, "completed", { visibleOutput: "done" })));
+      assert.equal((await live()).background, 0, "its call completed");
+      await load([{ ...command(2, "inProgress", YIELDED), itemId: "b2", callId: "call-2" }], () =>
+        item({ itemId: "n1", kind: "backgroundTerminalCompletion", revision: 1, status: "completed", backgroundTerminalCompletion: { toolCallId: "call-2", terminalStatus: "completed" } }),
+      );
+      assert.equal((await live()).background, 0, "its notice arrived");
+    });
+
+    it("does not bring back work whose session closed while the history loads", async () => {
+      const { connection, load, live } = await idleThread();
+      await load([workflow(1, "inProgress")], () => {
+        connection.notify("session/closed", { sessionId: "s1", reason: "hostShutdown" });
+        connection.notify("session/statusChanged", { sessionId: "s1", status: "notLoaded" });
+      });
+      assert.equal((await live()).background, 0);
+    });
+
+    it("believes a new host that says the work was lost with the old one", async () => {
+      const { probe, item, load, live } = await idleThread();
+      item(workflow(1, "inProgress"));
+      probe.exits[0]?.({ code: null, signal: "SIGKILL" });
+      await load([workflow(1, "inProgress"), workflow(2, "failed", { reason: "crash_inferred" })]);
+      assert.equal((await live()).background, 0);
+    });
+
+    it("does not call a thread busy on the word of a history another host is writing", async () => {
+      const { connection, load, live } = await idleThread();
+      connection.replies.set("session/resume", new MspTestError("session s1 is already in use", "sessionInUse"));
+      assert.equal((await load([workflow(1, "inProgress")])).readOnly, true);
+      assert.equal((await live()).background, 0);
+    });
+  });
+
   it("tracks live status and derives titles from the view stream", async () => {
     const connection = new FakeConnection();
     connection.replies.set("session/start", { session: { sessionId: "s1" } });
