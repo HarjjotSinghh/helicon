@@ -4,7 +4,7 @@ The extension ships the same Helicon as the desktop app. Full notes for every ve
 
 ## 0.23.9
 
-- Model choice, preferences and drafts survive an editor restart, threads show Working while background work runs, pasted images attach once, contributor mode is always off, and Muse Code SDK 1.5.1 (#316, #323, #324, #326, #327).
+- Model choice, preferences and drafts survive an editor restart, threads show Working while background work runs, pasted images attach once, projects inside WSL run in WSL on Windows, contributor mode is always off, and Muse Code SDK 1.5.1 (#316, #323, #324, #325, #326, #327).
 
 ## 0.23.8
 
