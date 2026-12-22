@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.23.9
+
+### Changed
+
+- **Muse Code SDK 1.5.1** ([#323](https://github.com/HarjjotSinghh/helicon/pull/323), closes [#309](https://github.com/HarjjotSinghh/helicon/issues/309), [#310](https://github.com/HarjjotSinghh/helicon/issues/310), [#311](https://github.com/HarjjotSinghh/helicon/issues/311), [#313](https://github.com/HarjjotSinghh/helicon/issues/313), [#315](https://github.com/HarjjotSinghh/helicon/issues/315) and [#319](https://github.com/HarjjotSinghh/helicon/issues/319)), up from 1.4.28. Helicon is now tested against Muse Code 1.5.1.
+- **Contributor mode is always off in Helicon** ([#326](https://github.com/HarjjotSinghh/helicon/pull/326), fixes [#284](https://github.com/HarjjotSinghh/helicon/issues/284)). With contributor mode on in Muse's settings, Muse swapped the model for its `-contributor` variant, and accounts without that variant got a 404. Helicon now starts Muse with it off. The picker still lists `-contributor` models, but choosing one runs the standard model. Thanks [@jondlorenzo](https://github.com/jondlorenzo) for the report.
+
+### Fixed
+
+- **A thread shows Working while its background work runs** ([#327](https://github.com/HarjjotSinghh/helicon/pull/327), fixes [#289](https://github.com/HarjjotSinghh/helicon/issues/289)). It used to go idle when the turn ended, even with a workflow, subagent or background command still running. A thread with a long-running command, such as a dev server, stays on Working until the command stops. Thanks [@mihailovs2000](https://github.com/mihailovs2000), whose report and pull request this builds on.
+- **Editor extension: model choice, preferences and drafts survive a restart** ([#324](https://github.com/HarjjotSinghh/helicon/pull/324), fixes [#312](https://github.com/HarjjotSinghh/helicon/issues/312)). The panel also reopens on the last thread. Pages opened with "Open in Browser" still start with default preferences. Thanks [@HeavenGospel](https://github.com/HeavenGospel) for the report.
+- **Windows: projects inside WSL run in WSL** ([#325](https://github.com/HarjjotSinghh/helicon/pull/325), for [#285](https://github.com/HarjjotSinghh/helicon/issues/285)). With Muse installed natively on Windows, a project at a path such as `/home/dev/proj` ran in the wrong folder. It now uses the Muse installed in WSL, in your default distro or the one set with `HELICON_WSL_DISTRO`, and shows an error if WSL or Muse is missing there. Named accounts don't work for these projects yet. This has only been tested with a simulated WSL, so please report problems on [#285](https://github.com/HarjjotSinghh/helicon/issues/285). Thanks [@jondlorenzo](https://github.com/jondlorenzo) for the report and the cause.
+- **Pasting an image attaches it once** ([#316](https://github.com/HarjjotSinghh/helicon/pull/316), closes [#317](https://github.com/HarjjotSinghh/helicon/issues/317)). On Linux with Chromium it was attached twice. Thanks [@pkenell](https://github.com/pkenell).
+
 ## 0.23.8
 
 ### Changed
