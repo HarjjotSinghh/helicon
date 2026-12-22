@@ -2904,6 +2904,39 @@ describe("slash commands, skills and shell", () => {
     assert.equal(calls.length, 0, "a chosen Muse name must not trigger a title call");
   });
 
+  it("does not upgrade or rename a slug-shaped Muse name like fix-login", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    connection.replies.set("view/page", {
+      events: [{ method: "item/completed", params: { item: { itemId: "u1", kind: "userMessage", text: "fix the login flow please" } } }],
+      nextCursor: null,
+    });
+    connection.replies.set("session/list", {
+      sessions: [{ sessionId: "s1", workspaceRoot: "/work/proj", name: "fix-login", title: "fix the login flow please" }],
+      nextCursor: null,
+    });
+    const calls: string[][] = [];
+    const exec: ExecFn = async (command, args) => {
+      calls.push([command, ...args]);
+      return {
+        stdout: JSON.stringify({ payload_type: "run.terminal.completed", payload: { kind: "run_terminal", terminal: "completed", text: "Fix the login flow" } }),
+        exitCode: 0,
+      };
+    };
+    const { base } = await start(connection, { exec });
+    await send(base, "/api/sessions", { cwd: "/work/proj" });
+    assert.equal((await send(base, "/api/discover", {})).status, 200);
+    await new Promise((r) => setTimeout(r, 50));
+    const title = (await get(base, "/api/sessions")).sessions.find((s: { sessionId: string }) => s.sessionId === "s1")?.title;
+    assert.equal(title, "fix the login flow please");
+    assert.equal(calls.length, 0, "a slug-shaped Muse name must not trigger a title call");
+    assert.equal(
+      connection.calls.filter((c) => c.method === "session/rename").length,
+      0,
+      "and must never rename the session in Muse",
+    );
+  });
+
   it("picks up a later Muse rename after discovery replaced an auto slug", async () => {
     const connection = new FakeConnection();
     connection.replies.set("session/start", { session: { sessionId: "s1" } });
@@ -2927,13 +2960,9 @@ describe("slash commands, skills and shell", () => {
     await send(base, "/api/sessions", { cwd: "/work/proj" });
     const titleOf = async () => (await get(base, "/api/sessions")).sessions.find((s: { sessionId: string }) => s.sessionId === "s1")?.title;
     assert.equal((await send(base, "/api/discover", {})).status, 200);
-    await waitFor(async () => (await titleOf()) === "Fix the updater", "auto slug yields to echo and upgrade");
-
-    // Rediscovery while still auto-slugged keeps the upgraded title and spends no second call.
-    assert.equal((await send(base, "/api/discover", {})).status, 200);
     await new Promise((r) => setTimeout(r, 50));
-    assert.equal(await titleOf(), "Fix the updater");
-    assert.equal(calls.length, 1);
+    assert.equal(await titleOf(), "fix the updater please", "auto slug yields to the long title without upgrading");
+    assert.equal(calls.length, 0);
 
     // Renaming the thread in Muse later replaces it with the chosen name and spends no call.
     connection.replies.set("session/list", {
@@ -2943,7 +2972,8 @@ describe("slash commands, skills and shell", () => {
     assert.equal((await send(base, "/api/discover", {})).status, 200);
     await new Promise((r) => setTimeout(r, 50));
     assert.equal(await titleOf(), "Wire up the updater");
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 0);
+    assert.equal(connection.calls.filter((c) => c.method === "session/rename").length, 0);
   });
 
   it("never lets a discovery echo clobber a generated title", async () => {

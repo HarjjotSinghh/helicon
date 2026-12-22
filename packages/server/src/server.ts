@@ -3140,8 +3140,8 @@ export class HeliconServer {
         this.wake(sessionId);
         current = this.store.getSession(sessionId) ?? stored;
       }
-      if (mspName) {
-        // A Muse-selected name is never upgraded, even if an echo here owed an attempt.
+      if (rawName) {
+        // Any Muse-reported name (including slug-shaped custom names like `fix-login`) stays untouched in Muse.
         this.titleUpgradePending.delete(sessionId);
       }
       // A stored echo still owes one LLM attempt; anything Muse named, the user typed, with a call
@@ -3149,7 +3149,7 @@ export class HeliconServer {
       const needsUpgrade =
         !this.titleUpgradeActive.has(sessionId) &&
         (stored.titleSource === "placeholder" ||
-          (stored.titleSource === "auto" && echoTitle !== null && stored.title === echoTitle));
+          (stored.titleSource === "auto" && !rawName && echoTitle !== null && stored.title === echoTitle));
       if (needsUpgrade && backfill < TITLE_BACKFILL_LIMIT) {
         backfill += 1;
         this.titleUpgradePending.add(sessionId);
