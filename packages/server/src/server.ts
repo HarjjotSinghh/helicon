@@ -1664,6 +1664,24 @@ export class HeliconServer {
       this.json(res, 200, next);
       return true;
     }
+    // An editor extension's server takes a new port each start, which empties the page's local storage.
+    if (method === "GET" && path === "/api/ui-state") {
+      this.json(res, 200, this.store.getUiState());
+      return true;
+    }
+    if (method === "PATCH" && path === "/api/ui-state") {
+      const body = await this.readBody(req);
+      const patch: Record<string, string | null> = {};
+      for (const [key, value] of Object.entries(body)) {
+        if (!key.startsWith("helicon.") || (value !== null && typeof value !== "string")) {
+          throw new HttpError(400, "UI state must be helicon.* keys with string or null values.");
+        }
+        patch[key] = value;
+      }
+      this.store.setUiState(patch);
+      this.json(res, 200, { ok: true });
+      return true;
+    }
     if (method === "GET" && path === "/api/accounts") {
       this.json(res, 200, { accounts: await this.accountList() });
       return true;

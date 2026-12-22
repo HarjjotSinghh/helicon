@@ -1,5 +1,9 @@
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { HeliconStore } from "../src/store.js";
 
 describe("HeliconStore", () => {
@@ -194,6 +198,42 @@ describe("HeliconStore", () => {
     assert.deepEqual(store.getFeedSettings(), { catchUp: true });
     assert.deepEqual(store.setFeedSettings({}), { catchUp: true }, "an empty patch changes nothing");
     assert.deepEqual(store.setFeedSettings({ catchUp: false }), { catchUp: false });
+  });
+
+  it("keeps UI state entry by entry, apart from the server's own settings", () => {
+    const store = new HeliconStore();
+    after(() => store.close());
+    store.setFeedSettings({ catchUp: true });
+    assert.deepEqual(store.getUiState(), {});
+    store.setUiState({ "helicon.a": "1", "helicon.b": "2" });
+    store.setUiState({ "helicon.a": "3", "helicon.b": null, "helicon.never": null });
+    assert.deepEqual(store.getUiState(), { "helicon.a": "3" });
+    assert.deepEqual(store.getFeedSettings(), { catchUp: true });
+  });
+
+  it("waits for another process that is writing to the same database", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "helicon-store-"));
+    const path = join(dir, "helicon.db");
+    const store = new HeliconStore(path);
+    const holder = spawn(process.execPath, [
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+       const db = new DatabaseSync(process.argv[1]);
+       db.exec("BEGIN IMMEDIATE");
+       console.log("locked");
+       setTimeout(() => { db.exec("COMMIT"); db.close(); }, 300);`,
+      path,
+    ]);
+    const exited = new Promise((resolve) => holder.on("exit", resolve));
+    after(async () => {
+      holder.kill();
+      await exited;
+      store.close();
+      await rm(dir, { recursive: true, force: true });
+    });
+    await new Promise((resolve) => holder.stdout.once("data", resolve));
+    store.setUiState({ "helicon.a": "1" });
+    assert.deepEqual(store.getUiState(), { "helicon.a": "1" });
   });
 
   it("records each session's sandbox posture at creation, never on touch", () => {

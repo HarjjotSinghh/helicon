@@ -1,7 +1,8 @@
 import { StrictMode, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { HeliconApp, type HeliconClient } from "@helicon/ui";
+import { HeliconApp, type HeliconClient, type Platform } from "@helicon/ui";
 import { Connect } from "./Connect.js";
+import { editorPlatform } from "./editorState.js";
 import { desktopFrame, titlebarOverlay, bindDesktopZoom } from "./frame.js";
 import { bindDesktopLinks } from "./links.js";
 import { appNotifier } from "./notifier.js";
@@ -46,7 +47,7 @@ const host = { ...hostOptions(), ...tryOnPhone() };
  * `#/connect` picks the daemon this page talks to. It is read before the app mounts, because the
  * client reads its address once at module load and every open stream belongs to that address.
  */
-function Root({ makeClient }: { makeClient: () => HeliconClient }) {
+function Root({ makeClient, platform }: { makeClient: () => HeliconClient; platform?: Platform }) {
   const [connecting, setConnecting] = useState(window.location.hash === "#/connect");
   if (connecting) {
     return (
@@ -62,6 +63,7 @@ function Root({ makeClient }: { makeClient: () => HeliconClient }) {
   return (
     <HeliconApp
       client={makeClient()}
+      platform={platform}
       frame={desktopFrame()}
       titlebarOverlay={titlebarOverlay()}
       updater={desktopUpdater()}
@@ -97,18 +99,19 @@ async function clientFactory(): Promise<{ makeClient: () => HeliconClient; banne
   return { makeClient: () => new WebHeliconClient(), banner: null };
 }
 
-void clientFactory().then(({ makeClient, banner }) =>
+// In an editor the app waits for its saved prefs, so no thread can start on a default the user changed.
+void Promise.all([clientFactory(), host.editorHost ? editorPlatform() : undefined]).then(([{ makeClient, banner }, platform]) =>
   createRoot(root).render(
     <StrictMode>
       {banner ? (
         <div className="flex h-full flex-col">
           {banner}
           <div className="min-h-0 flex-1">
-            <Root makeClient={makeClient} />
+            <Root makeClient={makeClient} platform={platform} />
           </div>
         </div>
       ) : (
-        <Root makeClient={makeClient} />
+        <Root makeClient={makeClient} platform={platform} />
       )}
     </StrictMode>,
   ),

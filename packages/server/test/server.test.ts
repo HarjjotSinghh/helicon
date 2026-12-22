@@ -1395,6 +1395,22 @@ describe("HeliconServer", () => {
     assert.deepEqual((await send(base, "/api/feed-settings", { catchUp: false }, "PATCH")).json, { catchUp: false });
   });
 
+  it("keeps UI state entry by entry, and refuses other keys, other values and other sites", async () => {
+    const { base } = await start(new FakeConnection());
+    assert.deepEqual(await get(base, "/api/ui-state"), {});
+    await send(base, "/api/ui-state", { "helicon.a": "1", "helicon.b": "2" }, "PATCH");
+    await send(base, "/api/ui-state", { "helicon.b": null, "helicon.c": "3" }, "PATCH");
+    assert.deepEqual(await get(base, "/api/ui-state"), { "helicon.a": "1", "helicon.c": "3" });
+
+    assert.equal((await send(base, "/api/ui-state", { "helicon.a": "9", yolo: "{}" }, "PATCH")).status, 400);
+    assert.equal((await send(base, "/api/ui-state", { "helicon.a": 9 }, "PATCH")).status, 400);
+    const foreign = { origin: "https://evil.example", "content-type": "application/json" };
+    assert.equal((await fetch(`${base}/api/ui-state`, { headers: foreign })).status, 403);
+    assert.equal((await fetch(`${base}/api/ui-state`, { method: "PATCH", headers: foreign, body: '{"helicon.a":"9"}' })).status, 403);
+    assert.deepEqual(await get(base, "/api/ui-state"), { "helicon.a": "1", "helicon.c": "3" }, "a refused patch changes nothing");
+    assert.deepEqual(await get(base, "/api/yolo-settings"), { enabled: false });
+  });
+
   it("spawns hosts with --disable-sandbox, restarting them when the switch flips", async () => {
     const connection = new FakeConnection();
     connection.replies.set("session/start", { session: { sessionId: "s1" } });

@@ -22,6 +22,7 @@ import { useSampled } from "../../app/sampled.js";
 import { basename, formatDuration, formatSpeed, formatTokens, modelDisplayName } from "../../model/format.js";
 import { lastPrompt } from "../../model/fold.js";
 import { isSshPath } from "../../model/paths.js";
+import { writeLocal } from "../../model/localState.js";
 import { matchSlash, parseSlash, resolveSlash, slashCommands, type SlashCommand } from "../../model/slash.js";
 import type { SkillsState } from "../../model/store.js";
 import { lastTurnSpeed, streamingSpeed } from "../../model/usage.js";
@@ -54,15 +55,7 @@ function useDraft(key: string): [string, (value: string) => void] {
   const set = useCallback(
     (next: string) => {
       setState({ key, value: next });
-      try {
-        if (next) {
-          window.localStorage.setItem(DRAFT_PREFIX + key, next);
-        } else {
-          window.localStorage.removeItem(DRAFT_PREFIX + key);
-        }
-      } catch {
-        /* drafts are best effort */
-      }
+      writeLocal(DRAFT_PREFIX + key, next || null);
     },
     [key],
   );
