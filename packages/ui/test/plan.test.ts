@@ -139,4 +139,19 @@ describe("background tasks", () => {
     const fold: ThreadFold = applyEvents(base, events);
     assert.deepEqual(backgroundTasks(fold), ["a", "e", "g"]);
   });
+
+  it("drops a call Muse reported finished in an item of its own", () => {
+    const events = [
+      { itemId: "a", kind: "toolCall", status: "inProgress", revision: 1, callId: "c1", releaseCause: "automaticYield" },
+      { itemId: "b", kind: "toolCall", status: "inProgress", revision: 1, callId: "c2", background: true },
+      {
+        itemId: "n",
+        kind: "backgroundTerminalCompletion",
+        status: "completed",
+        revision: 1,
+        backgroundTerminalCompletion: { command: "npm test", output: "ok", outputTruncated: false, terminalStatus: "completed", toolCallId: "c1" },
+      },
+    ].map((item): ViewEvent => ({ at: 1, method: "item/completed", params: { sessionId: "s1", item } }));
+    assert.deepEqual(backgroundTasks(applyEvents(emptyFold(), events)), ["b"]);
+  });
 });

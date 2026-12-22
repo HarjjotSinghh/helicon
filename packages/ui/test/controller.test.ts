@@ -1048,6 +1048,40 @@ describe("HeliconController", () => {
     stop();
   });
 
+  it("keeps a live state pushed while a thread or the thread list loads over the older one in the answer", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    const working = { activeTurnId: null, turnStartedAt: null, pendingApprovals: 0, pendingInputs: 0, lastTerminal: null, lastError: null, background: 1 };
+    const push = (background: number) => client.handler?.({ type: "session-status", sessionId: "s1", live: { ...working, background } as never });
+    const background = () => controller.store.get().sessions["s1"]?.live?.background;
+    const stale = { ...SESSION, live: working as never };
+
+    let resolveLoad!: (value: TranscriptLoad) => void;
+    client.transcript = () => new Promise((resolve) => (resolveLoad = resolve));
+    const reloading = controller.loadThread("s1");
+    await settle();
+    push(0);
+    resolveLoad(load({ session: stale }));
+    await reloading;
+    assert.equal(background(), 0, "the work ended after the server wrote the transcript answer");
+
+    let resolveList!: (value: (typeof SESSION)[]) => void;
+    client.listSessions = () => new Promise((resolve) => (resolveList = resolve));
+    push(1);
+    const refreshing = controller.refresh();
+    await settle();
+    push(0);
+    resolveList([stale]);
+    await refreshing;
+    assert.equal(background(), 0, "the work ended after the server wrote the list");
+
+    // With nothing pushed since it was asked for, the answer is the newest word.
+    client.transcript = async () => load({ session: stale });
+    await controller.loadThread("s1");
+    assert.equal(background(), 1);
+    stop();
+  });
+
   it("shows a prompt once when it is acknowledged while its thread reloads (#55)", async () => {
     const client = new FakeClient();
     const { controller, stop } = await started(client);
