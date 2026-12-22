@@ -49,6 +49,7 @@ export function serveExitMessage(exitClass: ServeExitClass): string {
 }
 
 const STDERR_TAIL_LINES = 12;
+const STDERR_SETTLE_MS = 250;
 
 export class HeliconMspHost {
   private handshake: MspHandshake | null = null;
@@ -85,6 +86,8 @@ export class HeliconMspHost {
         capabilities: { requestedCapabilities: ["userShell"] },
       });
     } catch (error) {
+      // The protocol pipe can close before the last of stderr, which is where Muse says why.
+      await new Promise((resolve) => setTimeout(resolve, STDERR_SETTLE_MS));
       const tail = this.stderrTail.join("\n").trim();
       throw new Error(tail ? `${String(error)}\n${tail}` : String(error));
     }

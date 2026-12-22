@@ -25,6 +25,7 @@ import {
   type RuntimePreference,
   planMuseCli,
   planServe,
+  CONTRIBUTOR_MODE_OFF,
   probeEnvironment,
   museSignedIn,
   resolveMuseInDistro,
@@ -3273,25 +3274,33 @@ export class HeliconServer {
   ): Promise<void> {
     const cwd = this.store.findSession(sessionId)?.cwd ?? "";
     const musePath = await this.cliMusePath(cwd);
-    const plan = planMuseCli({
-      platform: this.options.platform,
-      distro: await this.wslDistro(cwd),
-      musePath,
-      args: [
-        "exec",
-        "--json",
-        "--no-session-log",
-        "--disable-web-tools",
-        "--reasoning-effort",
-        "minimal",
-        "--max-model-steps",
-        "1",
-        ...(modelId ? ["--model", modelId] : []),
-        buildThreadTitlePrompt(firstText),
-      ],
-      runtime: await this.runtimeFor(cwd),
-    });
-    const result = await this.options.exec(plan.command, plan.args);
+    const run = async (flags: string[]) => {
+      const plan = planMuseCli({
+        platform: this.options.platform,
+        distro: await this.wslDistro(cwd),
+        musePath,
+        args: [
+          "exec",
+          "--json",
+          "--no-session-log",
+          "--disable-web-tools",
+          "--reasoning-effort",
+          "minimal",
+          "--max-model-steps",
+          "1",
+          ...flags,
+          ...(modelId ? ["--model", modelId] : []),
+          buildThreadTitlePrompt(firstText),
+        ],
+        runtime: await this.runtimeFor(cwd),
+      });
+      return this.options.exec(plan.command, plan.args);
+    };
+    let result = await run(CONTRIBUTOR_MODE_OFF);
+    // Exit 2 is Muse refusing its arguments, before any model call: one too old for the flag.
+    if (!this.closed && result.exitCode === 2) {
+      result = await run([]);
+    }
     if (this.closed || result.exitCode !== 0) {
       return;
     }
@@ -3352,11 +3361,21 @@ export class HeliconServer {
   }
 
   private async spawnHost(key: string, cwd: string, accountId: string | null): Promise<ManagedHost> {
-    const target = await this.serveTargetFor(cwd, accountId);
-    const handle = this.options.hostFactory(target);
+    let target = await this.serveTargetFor(cwd, accountId);
+    let handle = this.options.hostFactory(target);
     let started: { fingerprintWarning?: unknown; initializeResult?: unknown } | null;
     try {
-      started = (await handle.start(HELICON_VERSION)) as typeof started;
+      try {
+        started = (await handle.start(HELICON_VERSION)) as typeof started;
+      } catch (error) {
+        // A Muse too old for the flag names it as it exits. It still has to start, so go without.
+        if (this.closed || !String(error).includes("--contributor-mode")) {
+          throw error;
+        }
+        target = await this.serveTargetFor(cwd, accountId, false);
+        handle = this.options.hostFactory(target);
+        started = (await handle.start(HELICON_VERSION)) as typeof started;
+      }
     } catch (error) {
       this.lastHostError = error instanceof Error ? error.message : String(error);
       this.emit("helicon", { type: "host", key, state: "failed", message: this.lastHostError });
@@ -3557,7 +3576,11 @@ export class HeliconServer {
     });
   }
 
-  private async serveTargetFor(cwd: string, accountId: string | null = null): Promise<ServeTarget> {
+  private async serveTargetFor(
+    cwd: string,
+    accountId: string | null = null,
+    contributorModeFlag = true,
+  ): Promise<ServeTarget> {
     let profileEnv: Record<string, string> | null = null;
     if (accountId) {
       let profile;
@@ -3575,6 +3598,7 @@ export class HeliconServer {
       "serve",
       ...(sandboxDisabled || yoloEnabled ? ["--disable-sandbox"] : []),
       ...(yoloEnabled ? ["--trust-workspace"] : []),
+      ...(contributorModeFlag ? CONTRIBUTOR_MODE_OFF : []),
     ];
     if (isSshCwd(cwd)) {
       const parsed = parseSshProject(cwd);
@@ -3637,6 +3661,7 @@ export class HeliconServer {
       cwd: this.spawnCwdFor(cwd),
       sandboxDisabled,
       yoloEnabled,
+      contributorModeFlag,
     });
     return { command: plan.command, args: plan.args, cwd: plan.cwd };
   }
