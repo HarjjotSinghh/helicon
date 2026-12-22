@@ -3343,7 +3343,11 @@ export class HeliconController {
     this.patchFold(sessionId, (f) => ({ ...f, meta: { ...f.meta, ...patch } }));
   }
 
+  /** Titles, pins and shelving never change the live state, so an answer or an undo keeps the one shown now. */
   private upsertSession(session: SessionSummary): void {
-    this.update((s) => ({ ...s, sessions: { ...s.sessions, [session.sessionId]: session } }));
+    this.update((s) => {
+      const live = s.sessions[session.sessionId]?.live ?? session.live;
+      return { ...s, sessions: { ...s.sessions, [session.sessionId]: { ...session, live } } };
+    });
   }
 }

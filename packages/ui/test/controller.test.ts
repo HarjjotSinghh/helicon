@@ -1082,6 +1082,29 @@ describe("HeliconController", () => {
     stop();
   });
 
+  it("keeps the live state shown now when a rename fails", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    const push = (background: number) =>
+      client.handler?.({
+        type: "session-status",
+        sessionId: "s1",
+        live: { activeTurnId: null, turnStartedAt: null, pendingApprovals: 0, pendingInputs: 0, lastTerminal: null, lastError: null, background } as never,
+      });
+    let refuse!: (error: Error) => void;
+    client.updateSession = () => new Promise((_, reject) => (refuse = reject));
+    push(1);
+    const title = controller.store.get().sessions["s1"]?.title;
+    const renaming = controller.rename("s1", "Another title");
+    push(0);
+    refuse(new Error("no"));
+    await renaming;
+    const session = controller.store.get().sessions["s1"];
+    stop();
+    assert.equal(session?.title, title);
+    assert.equal(session?.live?.background, 0);
+  });
+
   it("shows a prompt once when it is acknowledged while its thread reloads (#55)", async () => {
     const client = new FakeClient();
     const { controller, stop } = await started(client);
