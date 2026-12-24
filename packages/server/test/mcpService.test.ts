@@ -473,6 +473,33 @@ describe("signing in to a server", () => {
     await muse.service.close();
   });
 
+  it("stops the sign-in another project is waiting for when removing a server signs out of it", async () => {
+    const shared = JSON.stringify({ mcpServers: { shared: { url: "https://mcp.example.com/mcp" } } });
+    const muse = fakeMuse({ user: settings({}), [PROJECT_FILE]: shared });
+    const starting = assert.rejects(muse.service.login("/work/other", null, "shared"), /was removed/);
+    await tick();
+    muse.state.loggedIn = ["shared"];
+    await muse.service.remove("/work/app", null, "shared");
+    await starting;
+    assert.equal(muse.logins[0]!.killed, true);
+    await muse.service.close();
+  });
+
+  it("keeps a server that was replaced by another of the same name while it was being removed", async () => {
+    const muse = fakeMuse({ user: remote });
+    const starting = assert.rejects(muse.service.login("", null, "remote"), /was removed/);
+    await tick();
+    const child = muse.logins[0]!;
+    child.kill = () => void (child.killed = true);
+    const leaving = assert.rejects(muse.service.remove("", null, "remote"), { status: 409 });
+    await starting;
+    muse.files["user"] = settings({ remote: { url: "https://new.example.com/mcp" } });
+    child.emit("close", null);
+    await leaving;
+    assert.equal(muse.saved()["remote"].url, "https://new.example.com/mcp");
+    await muse.service.close();
+  });
+
   it("lets no sign-in start while its server is changed, and signs out only once a stopped one is gone", async () => {
     const muse = fakeMuse({ user: remote });
     const starting = assert.rejects(muse.service.login("", null, "remote"), /signed out/);
