@@ -299,8 +299,8 @@ export class HeliconController {
   /** Counts live states the server pushed, and which one was each session's last, to tell a newer one from an answer asked for before it. */
   private statusSeq = 0;
   private readonly statusSeen = new Map<string, number>();
-  /** Keys of prompt deliveries still waiting for the server, so a double-sent draft turns once. */
-  private readonly inflightSends = new Set<string>();
+  /** Prompt deliveries still waiting for the server, by key, with the echo of the one that owns it, so a double-sent draft turns once. */
+  private readonly inflightSends = new Map<string, string>();
   private readonly disposers: (() => void)[] = [];
   private flushHandle: unknown = null;
   private refreshHandle: unknown = null;
@@ -1303,7 +1303,6 @@ export class HeliconController {
     if (this.inflightSends.has(key)) {
       return true;
     }
-    this.inflightSends.add(key);
     // A caller that knows a turn is starting elsewhere can say so, before its `turn/started` reaches us.
     const running = thread.fold.activeTurnId !== null || options.queue === true;
     const echo: LocalEcho = {
@@ -1315,12 +1314,13 @@ export class HeliconController {
       createdAt: this.platform.now(),
       ...(options.previews?.length ? { attachments: options.previews } : {}),
     };
+    this.inflightSends.set(key, echo.localId);
     this.patchFold(sessionId, (f) => addEcho(f, echo));
     try {
       // Permissions chosen just before a message: it must not run under the older ones.
       const permissions = this.settingChanges.get(`${sessionId}:approvalMode`);
       if (permissions) {
-        this.waitingSends.add(echo.localId);
+        this.waitingSends.set(echo.localId, key);
         await permissions.settled;
         if (!this.waitingSends.delete(echo.localId)) {
           // Removed from the queue meanwhile, so there is nothing left to send or to say about it.
@@ -1360,12 +1360,19 @@ export class HeliconController {
       if (!retried && (kind === "sessionNotLoaded" || kind === "sessionStreamMismatch")) {
         await this.loadThread(sessionId);
         // The retry re-sends under this key, so it must not trip over its own guard.
-        this.inflightSends.delete(key);
+        this.releaseSend(key, echo.localId);
         return this.sendToThread(sessionId, text, options, true);
       }
       this.toast("error", "Message not sent", errorMessage(error));
       return false;
     } finally {
+      this.releaseSend(key, echo.localId);
+    }
+  }
+
+  /** Lets the same message be sent again, unless a later send of it holds the key by now. */
+  private releaseSend(key: string, localId: string): void {
+    if (this.inflightSends.get(key) === localId) {
       this.inflightSends.delete(key);
     }
   }
@@ -1396,7 +1403,11 @@ export class HeliconController {
 
   async unqueue(sessionId: string, echo: LocalEcho): Promise<void> {
     if (!echo.turnId) {
-      this.waitingSends.delete(echo.localId);
+      const waiting = this.waitingSends.get(echo.localId);
+      if (waiting !== undefined) {
+        this.waitingSends.delete(echo.localId);
+        this.releaseSend(waiting, echo.localId);
+      }
       this.patchFold(sessionId, (f) => removeEcho(f, echo.localId));
       return;
     }
@@ -1691,8 +1702,8 @@ export class HeliconController {
 
   // ---------------------------------------------------------------- composer settings
 
-  /** Messages held back until a permission change settles. One taken out of here is not sent. */
-  private readonly waitingSends = new Set<string>();
+  /** Messages held back until a permission change settles, by echo, with their send key. One taken out of here is not sent. */
+  private readonly waitingSends = new Map<string, string>();
 
   /** The changes still under way for each thread and setting, and what Muse last accepted. */
   private readonly settingChanges = new Map<string, SettingChanges>();

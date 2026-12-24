@@ -1110,6 +1110,26 @@ describe("HeliconController", () => {
     stop();
   });
 
+  it("sends a message typed again after the same one was removed while it waited", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    client.handler?.({ type: "msp", sessionId: "s1", method: "turn/started", params: { sessionId: "s1", turnId: "live-1" }, at: 1 });
+    let answer = () => {};
+    client.setApprovalMode = () => new Promise((resolve) => (answer = resolve));
+    const before = client.sent.length;
+    const change = controller.setMode("denyUnmatched");
+    const first = controller.send("again");
+    await controller.unqueue("s1", controller.store.get().threads["s1"]!.fold.echoes[0]!);
+    const second = controller.send("again");
+    const doubled = controller.send("again");
+    answer();
+    await change;
+    assert.deepEqual(await Promise.all([first, second, doubled]), [true, true, true]);
+    assert.deepEqual(client.sent.slice(before).map(({ text }) => text), ["again"]);
+    stop();
+  });
+
   it("stops asking for full access when Muse keeps saying the thread is not open", async () => {
     const client = new FakeClient();
     const { controller, stop } = await started(client);
