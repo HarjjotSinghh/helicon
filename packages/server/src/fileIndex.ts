@@ -29,7 +29,8 @@ const SETTLE_MS = 5_000;
 /** FAT, exFAT and older network file systems keep times this coarse (10 ms), and Windows leaves a FAT folder's alone. */
 const COARSE_NS = 10_000_000n;
 /** Folders checked at the same time. Node's file work runs on four threads that the rest of the server shares. */
-const BATCH = 64;
+const BATCH = 32;
+const MAX_DISK_JOBS = 2;
 
 interface Folder {
   /** Relative to the project root with forward slashes; empty for the root itself. */
@@ -77,6 +78,10 @@ export function canTrust(info: { mtimeNs: bigint; ctimeNs: bigint }, nowMs: numb
 
 export class FileIndex {
   private readonly projects = new Map<string, Project>();
+  // A cache eviction must not let a second refresh of the same root bypass the first.
+  private readonly refreshing = new Map<string, Project>();
+  private diskJobs = 0;
+  private readonly queue: Array<() => void> = [];
   private readonly maxFiles: number;
   private readonly maxProjects: number;
   private readonly idleMs: number;
@@ -104,7 +109,7 @@ export class FileIndex {
     });
     const folders = this.closed ? null : await this.fresh(realRoot);
     if (!folders) {
-      return searchProjectFiles(realRoot, query, limit);
+      return this.onDisk(() => searchProjectFiles(realRoot, query, limit));
     }
     const hits: { name: string; path: string }[] = [];
     search: for (const folder of folders) {
@@ -120,13 +125,13 @@ export class FileIndex {
       }
     }
     // Sizes and times are read now, so an edit shows without the folder having changed.
-    const found = await Promise.all(
+    const found = await this.onDisk(() => Promise.all(
       hits.map(async ({ name, path }): Promise<FileEntry> => {
         const info = await lstat(join(realRoot, path)).catch(() => null);
         const file = info?.isFile() ? info : null;
         return { name, path, kind: "file", size: file?.size ?? 0, mtimeMs: Math.round(file?.mtimeMs ?? 0) };
       }),
-    );
+    ));
     return rankMatches(found, words);
   }
 
@@ -137,6 +142,25 @@ export class FileIndex {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
+    }
+  }
+
+  /** Share one FIFO limit across refreshes, hit metadata and uncached walks, even after eviction. */
+  private async onDisk<T>(work: () => Promise<T>): Promise<T> {
+    if (this.diskJobs < MAX_DISK_JOBS) {
+      this.diskJobs += 1;
+    } else {
+      await new Promise<void>((resolve) => this.queue.push(resolve));
+    }
+    try {
+      return await work();
+    } finally {
+      const next = this.queue.shift();
+      if (next) {
+        next(); // Pass the slot directly to the oldest waiter.
+      } else {
+        this.diskJobs -= 1;
+      }
     }
   }
 
@@ -165,10 +189,15 @@ export class FileIndex {
 
   private run(root: string, project: Project): Promise<Folder[] | null> {
     if (project.tooLarge) {
+      this.refreshing.delete(root);
       return Promise.resolve(null);
     }
-    const done = this.check(root, project).finally(() => {
+    this.refreshing.set(root, project);
+    const done = this.onDisk(() => this.check(root, project)).finally(() => {
       project.running = null;
+      if (!project.waiting) {
+        this.refreshing.delete(root);
+      }
     });
     project.running = done;
     return done;
@@ -249,7 +278,7 @@ export class FileIndex {
   }
 
   private open(root: string): Project {
-    const found = this.projects.get(root);
+    const found = this.projects.get(root) ?? this.refreshing.get(root);
     const project = found ?? { folders: new Map(), readAt: -Infinity, usedAt: 0, tooLarge: false, running: null, waiting: null };
     project.usedAt = this.now();
     // Re-inserted, so the map runs from the project searched longest ago to the latest.

@@ -240,6 +240,8 @@ function refusals(program, root) {
   refused(["--\u001b[2J"], /unknown option "/);
   refused(["-C", root, "a".repeat(70_000)], /longer than/);
   refused(["-C", root, "--stdin"], /line 1 is longer than/, "a".repeat(5_000_000));
+  const oversized = refused(["-C", root, "--stdin"], /line 3 is longer than/, "x".repeat(65_536) + "\nm0 t\n" + "x".repeat(65_537) + "\n");
+  assert.equal(oversized.text, "\nt/m0.ts\n\n", "replies before an oversized line are preserved");
   const partly = refused(["-C", root, "--stdin"], /line 2 is not UTF-8/, Buffer.from([0x6d, 0x30, 0x0a, 0xff, 0xfe, 0x0a, 0x61, 0x0a]));
   assert.equal(partly.text, "t/m0.ts\n\n", "queries before the bad line are still answered");
   // Node cannot pass broken UTF-8 as an argument, so a shell does.

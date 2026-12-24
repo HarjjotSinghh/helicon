@@ -1,7 +1,5 @@
 import type { FileEntry } from "../types.js";
 
-/** How long typing has to pause before a search is sent while an earlier one is still out. */
-const PAUSE_MS = 160;
 /** An answer slower than this is worth a spinner. Quicker ones would only make it flicker. */
 const SPINNER_MS = 160;
 
@@ -12,21 +10,18 @@ export interface FileSearchState {
 }
 
 /**
- * The file finder's search, one per project shown. A search goes out on the key itself when none is out. While one is
- * out, the next waits for its answer or for a pause in typing, whichever comes first, so quick typing cannot pile
- * searches up. Only the answer to what is in the field now is ever shown or opened.
+ * One request at a time per finder. Send the first keystroke immediately, then only the latest query when the
+ * pending request settles. Only the answer to what is in the field now is ever shown or opened.
  */
 export class FileSearch {
   private words = "";
   /** Goes up with every change of the field, so an answer can tell whether it is still wanted. */
   private asked = 0;
-  private sent = 0;
-  private out = 0;
+  private pending = false;
   private openFirst = false;
   private state: FileSearchState = { results: null, searching: false };
   /** The change `state.results` answers. */
   private answered = 0;
-  private pause: ReturnType<typeof setTimeout> | null = null;
   private spinner: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -43,17 +38,14 @@ export class FileSearch {
     this.words = words;
     this.asked += 1;
     this.openFirst = false;
-    this.pause = clear(this.pause);
     if (!words) {
       this.spinner = clear(this.spinner);
       this.update({ results: null, searching: false });
       return;
     }
     this.spinner ??= setTimeout(() => this.update({ ...this.state, searching: true }), SPINNER_MS);
-    if (this.out === 0) {
+    if (!this.pending) {
       this.send();
-    } else {
-      this.pause = setTimeout(() => this.send(), PAUSE_MS);
     }
   }
 
@@ -77,22 +69,19 @@ export class FileSearch {
     this.words = "";
     this.asked += 1;
     this.openFirst = false;
-    this.pause = clear(this.pause);
     this.spinner = clear(this.spinner);
   }
 
   private send(): void {
-    this.pause = clear(this.pause);
     const asked = this.asked;
-    this.sent = asked;
-    this.out += 1;
+    this.pending = true;
     this.run(this.words)
       .catch((): FileEntry[] => [])
       .then((results) => {
-        this.out -= 1;
+        this.pending = false;
         if (asked === this.asked) {
           this.land(results);
-        } else if (this.words && this.sent !== this.asked) {
+        } else if (this.words) {
           this.send();
         }
       });

@@ -55,20 +55,22 @@ describe("file finder search", () => {
     assert.equal(f.sent.length, 2, "nothing is sent twice");
   });
 
-  it("does not wait for a slow search past a pause in typing", async () => {
+  it("keeps only the latest query queued across long pauses, even if the first search fails", async () => {
     const f = finder();
     f.search.set("a");
     f.search.set("ap");
-    mock.timers.tick(159);
+    mock.timers.tick(160);
     f.search.set("app");
-    mock.timers.tick(159);
+    f.search.choose();
+    mock.timers.tick(1000);
     assert.deepEqual(f.words(), ["a"]);
-    mock.timers.tick(1);
+    assert.equal(f.shown.at(-1)?.searching, true);
+    await f.sent[0]!.fail();
     assert.deepEqual(f.words(), ["a", "app"]);
+    assert.deepEqual(f.opened, []);
     await f.sent[1]!.answer("app.ts");
-    await f.sent[0]!.answer("late.ts");
-    assert.deepEqual(f.list(), ["app.ts"], "an answer that lands late does not replace the right one");
-    assert.equal(f.sent.length, 2);
+    assert.deepEqual(f.opened, ["app.ts"]);
+    assert.deepEqual(f.list(), ["app.ts"]);
   });
 
   it("keeps the last results up until the next answer, and spins only when that is slow", async () => {

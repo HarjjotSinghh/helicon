@@ -42,7 +42,7 @@ A file matches when its path holds every word of the query, in any order and any
 
 ```
 helicon-find -C ~/code/app session test
-helicon-find -0 .css | xargs -0 wc -l
+helicon-find -0 .css | xargs -0 wc -l --
 printf 'session test\nfiles panel\n' | helicon-find -C ~/code/app --stdin
 ```
 

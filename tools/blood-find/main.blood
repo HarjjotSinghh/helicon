@@ -164,6 +164,10 @@ fn answer_lines(ix: find.index.Index, o: Options) -> bool needs { std.sys.Fs, st
             let end = std.bytes.find_byte(input.view_of(), at, input.len(), 10)
             if end == input.len() && open { break }
             line += 1
+            if end - from > MAX_QUERY {
+                std.sys.Stdio.write_out(out.view_of())?
+                stop("line $line is longer than $MAX_QUERY bytes")?
+            }
             let query = try { input.to_str_range(from, end)? } catch {
                 std.Malformed { .. } => {
                     std.sys.Stdio.write_out(out.view_of())?

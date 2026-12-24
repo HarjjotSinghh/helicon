@@ -171,6 +171,31 @@ describe("FileIndex", () => {
     assert.equal(project.waiting, null);
   });
 
+  it("bounds concurrent refreshes across projects and serializes an evicted root", async () => {
+    const ix = index({ maxProjects: 1 });
+    const api = ix as unknown as {
+      fresh(root: string): Promise<unknown>;
+      check(root: string): Promise<null>;
+    };
+    const active = new Set<string>();
+    const started: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    api.check = async (root) => {
+      started.push(root);
+      assert.ok(!active.has(root), "a root already being checked must wait");
+      active.add(root);
+      assert.ok(active.size <= 2, "the server admits at most two refreshes");
+      await gate;
+      active.delete(root);
+      return null;
+    };
+    const pending = ["a", "b", "a", "c", "a"].map((root) => api.fresh(root));
+    release();
+    await Promise.all(pending);
+    assert.deepEqual(started.sort(), ["a", "a", "b", "c"], "late searches share the next refresh");
+  });
+
   it("keeps projects apart, one inside the other included", async () => {
     const one = await tree(["app.ts", "inner/app-inner.ts"]);
     const two = await tree(["app.ts", "app-two.ts"]);
