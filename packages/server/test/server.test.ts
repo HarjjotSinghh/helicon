@@ -3368,3 +3368,116 @@ describe("wire helpers", () => {
     }
   });
 });
+
+describe("MCP servers", () => {
+  /** A `muse mcp` over one settings file, whose servers are listed as they are saved. */
+  async function withMuse(connection = new FakeConnection(), extra: Parameters<typeof start>[1] = {}) {
+    const home = await realpath(await mkdtemp(join(tmpdir(), "helicon-mcp-home-")));
+    const config = join(home, ".config");
+    const project = join(home, "app");
+    await mkdir(join(config, "muse"), { recursive: true });
+    await mkdir(project);
+    const file = join(config, "muse", "settings.json");
+    await writeFile(file, JSON.stringify({ schema_version: 1, theme: "dark", mcpServers: { docs: { command: "docs" } } }));
+    const ran: { args: string[]; cwd?: string }[] = [];
+    const saved = process.env["XDG_CONFIG_HOME"];
+    process.env["XDG_CONFIG_HOME"] = config;
+    after(() => {
+      if (saved === undefined) {
+        delete process.env["XDG_CONFIG_HOME"];
+      } else {
+        process.env["XDG_CONFIG_HOME"] = saved;
+      }
+    });
+    const closed: string[] = [];
+    const probe: FactoryProbe = { targets: [], exits: [] };
+    const factory = fakeFactory(connection, probe);
+    const started = await start(connection, {
+      home,
+      hostQuietMs: 40,
+      hostFactory: (target) => ({
+        ...factory(target),
+        close: async () => {
+          closed.push(target.args.join(" "));
+          return { code: 0, signal: null };
+        },
+      }),
+      mcpRun: async (_command, args, options) => {
+        ran.push({ args, ...(options.cwd ? { cwd: options.cwd } : {}) });
+        const { mcpServers } = JSON.parse(await readFile(file, "utf8")) as { mcpServers: Record<string, Record<string, unknown>> };
+        const list = Object.entries(mcpServers).map(([name, entry]) => ({ name, enabled: true, type: "stdio", source: "user", ...entry }));
+        return { stdout: JSON.stringify({ servers: list }), stderr: "", exitCode: 0, missing: false };
+      },
+      ...extra,
+    });
+    return { ...started, home, project, file, ran, closed, probe };
+  }
+
+  it("lists, adds, turns off and removes servers in Muse's own settings", async () => {
+    const { base, home, project, file, ran } = await withMuse();
+    const listed = await get(base, "/api/mcp/servers");
+    assert.deepEqual([listed.servers.length, listed.where, listed.agents, listed.check], [1, "this computer", true, null]);
+    assert.deepEqual(ran[0], { args: ["mcp", "list", "--user", "--json"], cwd: home });
+    await get(base, `/api/mcp/servers?cwd=${encodeURIComponent(project)}`);
+    assert.deepEqual(ran[1], { args: ["mcp", "list", "--json"], cwd: project });
+
+    const added = await send(base, "/api/mcp/servers", { cwd: "", server: { name: "web", transport: "http", url: "https://mcp.example.com/mcp" } });
+    assert.equal(added.status, 200);
+    const off = await send(base, "/api/mcp/servers", { cwd: "", name: "docs", enabled: false }, "PATCH");
+    assert.equal(off.json.servers.find((server: any) => server.name === "docs").enabled, false);
+    const written = JSON.parse(await readFile(file, "utf8"));
+    assert.deepEqual([written.theme, written.mcpServers.docs.enabled, written.mcpServers.web.url], ["dark", false, "https://mcp.example.com/mcp"]);
+    assert.equal((await send(base, "/api/mcp/servers", { name: "web" }, "DELETE")).json.servers.length, 1);
+  });
+
+  it("answers what it cannot do with a reason", async () => {
+    const { base, home } = await withMuse();
+    assert.equal((await send(base, "/api/mcp/servers", { server: { name: "", transport: "stdio", command: "x" } })).status, 400);
+    assert.equal((await send(base, "/api/mcp/servers", {})).status, 400);
+    assert.equal((await send(base, "/api/mcp/servers", { name: "gone", enabled: true }, "PATCH")).status, 404);
+    assert.equal((await send(base, "/api/mcp/login", { name: "docs" })).status, 400);
+    assert.equal((await fetch(`${base}/api/mcp/login/nope`)).status, 404);
+    assert.equal((await fetch(`${base}/api/mcp/nope`)).status, 404);
+    assert.equal((await fetch(`${base}/api/mcp/servers?cwd=${encodeURIComponent(join(home, "gone"))}`)).status, 409);
+    assert.equal((await fetch(`${base}/api/mcp/servers?account=nobody`)).status, 400);
+  });
+
+  it("checks servers on a host of its own that reaches no model and keeps no session", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "check" } });
+    connection.replies.set("mcpServer/readStartupNotices", { settled: true, notices: [] });
+    connection.replies.set("mcpServer/readInventory", { servers: [{ name: "docs", state: "connected" }] });
+    const { base, project, probe, closed } = await withMuse(connection);
+    const check = await send(base, "/api/mcp/check", { cwd: project });
+    assert.deepEqual([check.json.error, check.json.statuses], [null, { docs: { state: "ready", detail: null } }]);
+    const target = probe.targets[0]!;
+    assert.equal(target.experimental, true);
+    assert.match(target.args.join(" "), /--no-session-log --provider echo$/);
+    assert.ok(!target.args.includes("--trust-workspace"), "a project is not trusted just to look at it");
+    assert.equal(closed.length, 1);
+    await send(base, "/api/mcp/check", {});
+    assert.ok(probe.targets[1]!.args.includes("--trust-workspace"));
+    assert.equal((await get(base, `/api/mcp/servers?cwd=${encodeURIComponent(project)}`)).check.statuses.docs.state, "ready");
+  });
+
+  it("replaces a running host for new servers, but not while a turn runs on it", async () => {
+    const connection = new FakeConnection();
+    const { record } = quietSession(connection);
+    const { base, project, probe, closed } = await withMuse(connection);
+    const created = await send(base, "/api/sessions", { cwd: project, text: "hi" });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    record.activeTurnId = "t1";
+    connection.handler!({ method: "turn/started", params: { sessionId: "s1", turnId: "t1" } });
+    await send(base, "/api/mcp/servers", { cwd: project, name: "docs", enabled: false }, "PATCH");
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(closed.length, 0);
+    record.activeTurnId = null;
+    connection.handler!({ method: "turn/completed", params: { sessionId: "s1", turnId: "t1", terminal: "completed" } });
+    await waitFor(() => closed.length === 1, "the idle host to close");
+    assert.equal(probe.targets.length, 1);
+    assert.equal((await send(base, "/api/turns", { sessionId: "s1", text: "again" })).status, 200);
+    assert.equal(probe.targets.length, 2);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(closed.length, 1, "the new host has the new settings and stays");
+  });
+});
