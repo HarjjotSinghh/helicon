@@ -23,8 +23,9 @@ export class McpManager {
   private readonly revs = new Map<string, number>();
   /** Scopes whose servers changed while a check was running, which that check may have missed. */
   private readonly recheck = new Set<string>();
-  /** Changes queue behind each other, so quick opposite flips land in order. */
-  private chain: Promise<unknown> = Promise.resolve();
+  private readonly checks = new Map<string, Promise<void>>();
+  /** The last change to each scope. Changes queue behind each other, so quick opposite flips land in order. */
+  private readonly changes = new Map<string, Promise<unknown>>();
   private loginRev = 0;
   private loginPoll: unknown = null;
 
@@ -66,6 +67,8 @@ export class McpManager {
     const latest = this.bump(scope);
     this.patch(scope, { loading: true });
     try {
+      // A list read before a change is saved would show the old one again.
+      await this.changes.get(mcpKey(scope));
       const listing = await this.host.client.listMcpServers(scope);
       if (latest()) {
         this.patch(scope, { listing, loading: false, error: null });
@@ -90,38 +93,49 @@ export class McpManager {
     }
   }
 
-  async check(scope: McpScope): Promise<void> {
+  /** Starts every server once. Asked again while that runs, it goes round once more, and both callers wait for that. */
+  check(scope: McpScope): Promise<void> {
     const key = mcpKey(scope);
-    if (this.host.state().mcp[key]?.checking) {
+    let work = this.checks.get(key);
+    if (work) {
       this.recheck.add(key);
-      return;
+    } else {
+      work = this.runCheck(scope, key);
+      this.checks.set(key, work);
     }
+    return work;
+  }
+
+  private async runCheck(scope: McpScope, key: string): Promise<void> {
     this.patch(scope, { checking: true, checkError: null });
-    try {
-      do {
-        this.recheck.delete(key);
+    let checkError: string | null;
+    do {
+      this.recheck.delete(key);
+      checkError = null;
+      try {
         const check = await this.host.client.checkMcpServers(scope);
         // A check from before a change knows nothing about the server that changed.
         if (!this.recheck.has(key)) {
           this.patch(scope, ({ listing }) => ({ listing: listing && { ...listing, check } }));
         }
-      } while (this.recheck.has(key));
-      this.patch(scope, { checking: false });
-    } catch (error) {
-      this.recheck.delete(key);
-      this.patch(scope, { checking: false, checkError: errorMessage(error) });
-    }
+      } catch (error) {
+        checkError = errorMessage(error);
+      }
+    } while (this.recheck.has(key));
+    this.checks.delete(key);
+    this.patch(scope, { checking: false, checkError });
   }
 
   private mutate(scope: McpScope, run: () => Promise<McpListing>): Promise<McpListing> {
     const latest = this.bump(scope);
-    const work = this.chain.then(run).then((listing) => {
+    const key = mcpKey(scope);
+    const work = (this.changes.get(key) ?? Promise.resolve()).then(run).then((listing) => {
       if (latest()) {
         this.patch(scope, { listing, loading: false, error: null });
       }
       return listing;
     });
-    this.chain = work.catch(() => undefined);
+    this.changes.set(key, work.catch(() => undefined));
     return work;
   }
 

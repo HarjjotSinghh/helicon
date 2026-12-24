@@ -301,16 +301,42 @@ describe("the MCP servers manager", () => {
     });
     await app.manager.load(scope);
     const first = app.manager.check(scope);
-    await app.manager.check(scope);
+    let settled = false;
+    const second = app.manager.check(scope).then(() => (settled = true));
     answers[0]!(check({ a: "failed" }));
     await new Promise((done) => setImmediate(done));
     assert.equal(answers.length, 2);
+    assert.equal(settled, false);
     assert.deepEqual(Object.keys(app.scope.listing?.check?.statuses ?? {}), []);
     assert.equal(app.scope.checking, true);
     answers[1]!(check({ a: "ready" }));
-    await first;
+    await Promise.all([first, second]);
     assert.equal(app.scope.listing?.check?.statuses["a"]?.state, "ready");
     assert.equal(app.scope.checking, false);
+  });
+
+  it("reads the list only after a change that is still being saved", async () => {
+    let enabled = true;
+    let save!: () => void;
+    const app = setup({
+      listMcpServers: async () => listing([server("a", { enabled })], check({ a: "ready" })),
+      setMcpServerEnabled: () =>
+        new Promise((done) => {
+          save = () => {
+            enabled = false;
+            done(listing([server("a", { enabled })], check({ a: "ready" })));
+          };
+        }),
+    });
+    await app.manager.open(scope);
+    const flip = app.manager.setEnabled(scope, "a", false);
+    const load = app.manager.load(scope);
+    await new Promise((done) => setImmediate(done));
+    assert.equal(app.scope.listing?.servers[0]?.enabled, false);
+    save();
+    await Promise.all([flip, load]);
+    assert.equal(app.scope.listing?.servers[0]?.enabled, false);
+    assert.equal(app.scope.loading, false);
   });
 
   it("goes straight to signing in when a new server asks for it, and finishes by itself", async () => {
