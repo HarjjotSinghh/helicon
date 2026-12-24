@@ -54,8 +54,8 @@ export function Section(props: {
 }) {
   return (
     <section className="mt-6">
-      <div className={cn("mb-2 flex flex-wrap items-end justify-between gap-x-4 gap-y-2", props.action !== undefined && "min-h-7")}>
-        <div className="min-w-0 flex-1 basis-56">
+      <div className={cn("mb-2 flex flex-wrap justify-between gap-x-4 gap-y-2", props.description ? "items-end" : "items-center", props.action !== undefined && "min-h-7")}>
+        <div className={cn("min-w-0 flex-1", props.description && "basis-56")}>
           <h2 className="text-2xs font-semibold tracking-wide text-subtle uppercase">{props.title}</h2>
           {props.description ? <p className="mt-0.5 text-xs text-pretty text-muted">{props.description}</p> : null}
         </div>
@@ -81,14 +81,17 @@ export function Row(props: { label: ReactNode; description?: string; description
   );
 }
 
-/** A button styled like `Button` `variant="primary" size="md"`, as an anchor so opening the device page is a real navigation. */
-export function OpenLinkButton(props: { href: string; children: ReactNode }) {
+/** A link that looks like a `Button`, so opening a sign-in page is a real navigation. `quiet` makes it the secondary one. */
+export function OpenLinkButton(props: { href: string; quiet?: boolean; children: ReactNode }) {
   return (
     <a
       href={props.href}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-lg bg-inverse px-3 text-sm font-medium whitespace-nowrap text-inverse-fg transition-[background-color,color,opacity,transform] duration-150 ease-out hover:opacity-90 active:scale-[0.97]"
+      className={cn(
+        "inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium whitespace-nowrap transition-[background-color,color,opacity,transform] duration-150 ease-out active:scale-[0.97]",
+        props.quiet ? "bg-raised text-fg shadow-btn hover:bg-hover" : "bg-inverse text-inverse-fg hover:opacity-90",
+      )}
     >
       {props.children}
     </a>
