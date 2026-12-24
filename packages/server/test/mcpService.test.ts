@@ -595,6 +595,23 @@ describe("signing in to a server", () => {
     await muse.service.close();
   });
 
+  it("closes only once every sign-in has ended, by force if needed", async () => {
+    const muse = fakeMuse({ user: remote }, { loginStopMs: 20 });
+    const starting = assert.rejects(muse.service.login("", null, "remote"), /was cancelled/);
+    await tick();
+    const child = muse.logins[0]!;
+    let forced = false;
+    child.kill = (signal?: string) => {
+      if (signal === "SIGKILL") {
+        forced = true;
+        child.emit("close", null);
+      }
+    };
+    await muse.service.close();
+    await starting;
+    assert.ok(forced);
+  });
+
   it("reports why a sign-in could not start or finish", async () => {
     const muse = fakeMuse({ user: remote }, { loginTimeoutMs: 10 });
     const starting = muse.service.login("", null, "remote");

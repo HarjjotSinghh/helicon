@@ -617,13 +617,8 @@ export class McpService {
         this.changing.delete(key);
       }
     };
-    const stopped = this.stopLogins(place, name, reason, cwd);
-    const gone = () => within(this.deps.loginStopMs ?? LOGIN_STOP_MS, Promise.all(stopped.map((login) => login.closed)));
     try {
-      await gone().catch(() => {
-        stopped.forEach((login) => login.child.kill("SIGKILL"));
-        return gone();
-      });
+      await this.ended(this.stopLogins(place, name, reason, cwd));
     } catch {
       release();
       // It could still save itself after the change.
@@ -632,13 +627,25 @@ export class McpService {
     return release;
   }
 
+  /** Resolves once these stopped sign-ins have ended, by force if they take too long, and rejects if even that fails. */
+  private async ended(stopped: Login[]): Promise<void> {
+    const gone = async () => void (await within(this.deps.loginStopMs ?? LOGIN_STOP_MS, Promise.all(stopped.map((login) => login.closed))));
+    await gone().catch(() => {
+      stopped.forEach((login) => login.child.kill("SIGKILL"));
+      return gone();
+    });
+  }
+
   async close(): Promise<void> {
     this.closed = true;
     for (const id of this.logins.keys()) {
       this.cancelLogin(id);
     }
+    // One left running could still save a sign-in that the next Helicon knows nothing about.
+    const signIns = this.ended([...this.running]).catch(() => undefined);
     await Promise.all([...this.probes].map((probe) => probe.close().catch(() => undefined)));
     await Promise.all([...this.checking.values()].map(({ work }) => work.catch(() => undefined)));
+    await signIns;
   }
 }
 
