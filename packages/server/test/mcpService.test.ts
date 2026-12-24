@@ -487,6 +487,22 @@ describe("signing in to a server", () => {
     await muse.service.close();
   });
 
+  it("signs out of a removed server whose sign-in saved itself while it was being stopped", async () => {
+    const shared = settings({ shared: { url: "https://shared.example.com/mcp" } });
+    const muse = fakeMuse({ user: settings({}), [PROJECT_FILE]: shared });
+    const here = assert.rejects(muse.service.login("/work/app", null, "shared"), /was removed/);
+    await tick();
+    const child = muse.logins[0]!;
+    child.kill = () => {
+      muse.state.loggedIn = ["shared"];
+      setImmediate(() => child.emit("close", 0));
+    };
+    await muse.service.remove("/work/app", null, "shared");
+    await here;
+    assert.ok(muse.ran.some((args) => args[1] === "logout"));
+    await muse.service.close();
+  });
+
   it("says so when a removed server's sign-in stays behind", async () => {
     const muse = fakeMuse({ user: settings({ one: { url: "https://one.example.com/mcp" }, two: { url: "https://two.example.com/mcp" } }) });
     muse.state.loggedIn = ["one", "two"];

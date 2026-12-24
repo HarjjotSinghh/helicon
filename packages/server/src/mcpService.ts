@@ -396,9 +396,18 @@ export class McpService {
       return now !== "null";
     };
     // A stored sign-in serves every project, so signing out has to stop the ones waiting in the others as well.
-    const signsOut = row.auth === "logged-in" && !name.startsWith("-");
-    const release = await this.holdLogins(place, name, `${name} was removed, so its sign-in was stopped.`, row.source === "project" && !signsOut ? cwd : null);
+    const signedIn = (server: McpRow | undefined) => server?.auth === "logged-in" && !name.startsWith("-");
+    let signsOut = signedIn(row);
+    const reason = `${name} was removed, so its sign-in was stopped.`;
+    const holds = [await this.holdLogins(place, name, reason, row.source === "project" && !signsOut ? cwd : null)];
     try {
+      if (!signsOut && row.auth === "logged-out") {
+        // A sign-in can still save itself while it is being stopped.
+        signsOut = signedIn((await this.rows(place, cwd)).find((server) => server.name === name));
+        if (signsOut) {
+          holds.push(await this.holdLogins(place, name, reason));
+        }
+      }
       if (signsOut) {
         present(await place.read(row.file));
         // The stored sign-in goes with the server. One that will not go is no reason to keep the server.
@@ -408,7 +417,7 @@ export class McpService {
       }
       await this.edit(place, cwd, row, [name], (text) => (present(text) ? withServerEntry(text, name, null, row.source) : (text ?? "")));
     } finally {
-      release();
+      holds.forEach((release) => release());
     }
     const listing = await this.changed(place, cwd, row, [name]);
     return signedOut !== false ? listing : { ...listing, notice: "Muse Code could not sign out of it. To try again, add the server back under the same name." };
