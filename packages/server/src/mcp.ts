@@ -124,8 +124,10 @@ function maskSetting(text: string, depth = 0): string {
     }
     return `${start}${isSecretName(name) || looksSecret(value) || depth > 3 ? MASK : maskSetting(value, depth + 1)}`;
   }
+  // An address is masked whole first: a quote or space in its password would split it into words that look harmless.
+  const shown = /^\s*[a-z][a-z0-9+.-]*:\/\//i.test(text) || !/[\s"'`]/.test(text) ? maskUrl(text).text : text;
   // A whole command or a piece of JSON is read as text. Its words have no spaces or quotes, so this goes one level deep.
-  return /[\s"'`]/.test(text) ? maskText(text) : maskUrl(text).text;
+  return /[\s"'`]/.test(shown) ? maskText(shown) : shown;
 }
 
 /** A server's arguments with keys, tokens and passwords masked. */
@@ -150,6 +152,8 @@ const NAMED_SECRET = new RegExp(
 );
 /** The same in the query of an address, where the value ends at the next `&`. */
 const QUERY_SECRET = new RegExp(`([?&](?:[A-Za-z0-9]+[-_.]+)*${SECRET_WORDS}=)([^&#\\s"'\`<>]+)`, "gi");
+/** The sign-in before an address's host, whose password may hold quotes. A quote that ends a piece of JSON is not one. */
+const SIGN_IN = /(?<=:\/\/)([^\s\\/?#:@"'`<>()]*:(?:[^\s\\/?#"'`]|["'`](?![,:\]}]))*)@/g;
 /** `Bearer x` on its own, but not `Bearer token` or the `Bearer error="..."` a server answers with. */
 const BEARER = /\b(Bearer\s+)(?!token\b|auth|scheme\b|[a-z_]+=")([^\s"'`<>]+)/gi;
 
@@ -165,6 +169,7 @@ function maskValue(value: string): string {
 /** Something Muse wrote about a server, with any key in it masked. */
 export function maskText(text: string): string {
   return text
+    .replace(SIGN_IN, (whole, signIn: string) => (isReference(signIn) ? whole : `${MASK}@`))
     .replace(QUERY_SECRET, (whole, name: string, value: string) => (isReference(value) ? whole : `${name}${MASK}`))
     .replace(NAMED_SECRET, (_, name: string, scheme: string, value: string) => `${name}${scheme}${maskValue(value)}`)
     .replace(BEARER, (_, scheme: string, value: string) => `${scheme}${maskValue(value)}`)

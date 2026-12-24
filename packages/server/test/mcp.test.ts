@@ -78,6 +78,21 @@ describe("masking what Muse prints as it is", () => {
     assert.ok(shown([`${"a=".repeat(50_000)}abc`])[0]!.endsWith(MASK));
   });
 
+  it("masks a sign-in with a quote or a space in it", () => {
+    const safe = `https://${MASK}@example.com/mcp`;
+    assert.deepEqual(shown(["https://me:it's@example.com/mcp", '--url=https://me:a"b@example.com/mcp', "https://me:a b@example.com/mcp"]), [
+      safe,
+      `--url=${safe}`,
+      safe,
+    ]);
+    assert.equal(maskText("could not reach https://me:it's@example.com/mcp twice"), `could not reach ${safe} twice`);
+    assert.deepEqual(shown(['["http://localhost:3000","@scope/tool"]', "https://${env:SIGN_IN}@example.com"]), [
+      '["http://localhost:3000","@scope/tool"]',
+      "https://${env:SIGN_IN}@example.com",
+    ]);
+    assert.ok(maskText(`x${"://a:".repeat(20_000)}`));
+  });
+
   it("masks only the secret part of an address, wherever else its text appears", () => {
     assert.equal(maskUrl("https://api.example.com/api?token=api").text, `https://api.example.com/api?token=${MASK}`);
     assert.equal(maskUrl("https://e:e@example.com/e").text, `https://${MASK}@example.com/e`);
