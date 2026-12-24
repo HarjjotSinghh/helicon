@@ -259,7 +259,7 @@ export interface AppState {
   bypassThreads: string[];
   hostError: string | null;
   /** A prompt that could not be sent, waiting for the composer showing `key` to take it back, files and all. */
-  draftHandoff: { key: string; text: string; attachments?: OutgoingAttachment[]; previews?: EchoAttachment[] } | null;
+  draftHandoff: { key: string; text: string; prefill?: true; attachments?: OutgoingAttachment[]; previews?: EchoAttachment[] } | null;
   /** App updates; null when the shell cannot update itself, as in a browser. */
   updates: UpdateState | null;
   /** Each workspace's skills for the composer's slash menu, loaded when first needed. */

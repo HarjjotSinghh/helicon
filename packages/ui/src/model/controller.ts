@@ -1197,7 +1197,7 @@ export class HeliconController {
   }
 
   /** Called by the composer showing `key`: takes back a prompt that failed to send from elsewhere. */
-  takeDraftHandoff(key: string): { text: string; attachments?: OutgoingAttachment[]; previews?: EchoAttachment[] } | null {
+  takeDraftHandoff(key: string): { text: string; prefill?: true; attachments?: OutgoingAttachment[]; previews?: EchoAttachment[] } | null {
     const handoff = this.state.draftHandoff;
     if (!handoff || handoff.key !== key) {
       return null;
@@ -1209,7 +1209,7 @@ export class HeliconController {
 
   /** Puts text in a thread's composer as if the user typed it, like `/goal ` for a new objective. */
   prefillComposer(sessionId: string, text: string): void {
-    this.update((s) => ({ ...s, draftHandoff: { key: sessionId, text } }));
+    this.update((s) => ({ ...s, draftHandoff: { key: sessionId, text, prefill: true } }));
   }
 
   /** Starts a thread in `cwd` and runs its first action there; what the user typed goes to its composer if that fails. */

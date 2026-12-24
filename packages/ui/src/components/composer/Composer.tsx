@@ -19,6 +19,7 @@ import { Popover, Slider, Switch } from "radix-ui";
 import { shallowEqual, useApp, useController } from "../../app/context.js";
 import { useImeGuard } from "../../app/ime.js";
 import { useSampled } from "../../app/sampled.js";
+import { returnToDraft } from "../../model/draft.js";
 import { basename, formatDuration, formatSpeed, formatTokens, modelDisplayName } from "../../model/format.js";
 import { lastPrompt } from "../../model/fold.js";
 import { isSshPath } from "../../model/paths.js";
@@ -46,7 +47,7 @@ function readDraft(key: string): string {
 }
 
 /** A composer draft that survives switching threads and reloads. */
-function useDraft(key: string): [string, (value: string) => void] {
+function useDraft(key: string): [string, (value: string) => void, (unsent: string) => void] {
   const [state, setState] = useState(() => ({ key, value: readDraft(key) }));
   const value = state.key === key ? state.value : readDraft(key);
   if (state.key !== key) {
@@ -59,7 +60,14 @@ function useDraft(key: string): [string, (value: string) => void] {
     },
     [key],
   );
-  return [value, set];
+  const latest = useRef(state);
+  latest.current = { key, value };
+  // A send can take a while to fail, so this reads the draft as it is by then, not as it was when the message went.
+  const putBack = useCallback(
+    (unsent: string) => set(returnToDraft(unsent, readDraft(key) || (latest.current.key === key ? latest.current.value : ""))),
+    [key, set],
+  );
+  return [value, set, putBack];
 }
 
 /** The slash menu for a draft, with what picking a row writes in front of the command's name. */
@@ -117,20 +125,25 @@ export interface ComposerProps {
 export function Composer(props: ComposerProps) {
   const controller = useController();
   const draftKey = props.sessionId ?? `new:${props.cwd ?? ""}`;
-  const [text, setText] = useDraft(draftKey);
+  const [text, setText, putBack] = useDraft(draftKey);
   // A prompt that failed to send from another composer (the new-thread screen) comes back here.
   const handoff = useApp((s) => (s.draftHandoff?.key === draftKey ? s.draftHandoff : null));
   useEffect(() => {
     if (handoff) {
       const handed = controller.takeDraftHandoff(draftKey);
       if (handed) {
-        setText(handed.text);
-        if (handed.attachments?.length) {
-          setFiles(restoreFiles(handed.attachments, handed.previews ?? []));
+        if (handed.prefill) {
+          setText(handed.text);
+        } else {
+          putBack(handed.text);
+        }
+        const files = restoreFiles(handed.attachments ?? [], handed.previews ?? []);
+        if (files.length) {
+          setFiles((current) => [...files, ...current]);
         }
       }
     }
-  }, [handoff, draftKey, controller, setText]);
+  }, [handoff, draftKey, controller, setText, putBack]);
   const ref = useRef<HTMLTextAreaElement>(null);
   const ime = useImeGuard();
   // One keypress, one send: clearing is React state, so a second Enter in the same frame re-reads the
@@ -239,8 +252,8 @@ export function Composer(props: ComposerProps) {
     });
     if (!sent) {
       consumedRef.current = null;
-      setText(value);
-      setFiles(outgoing);
+      putBack(value);
+      setFiles((current) => [...outgoing, ...current]);
     }
   };
 
@@ -256,7 +269,7 @@ export function Composer(props: ComposerProps) {
     const sent = await controller.send(value, { raw });
     if (!sent) {
       consumedRef.current = null;
-      setText(value);
+      putBack(value);
     }
   };
 
