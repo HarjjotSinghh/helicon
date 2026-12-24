@@ -127,6 +127,14 @@ jobs:
           done
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
 
+  # The editor extension goes out only after the Windows build does.
+  extension:
+    needs: desktop-windows
+    permissions:
+      contents: write
+    uses: ./.github/workflows/extension.yml
+    secrets: inherit
+
   desktop-macos:
     permissions:
       contents: write
