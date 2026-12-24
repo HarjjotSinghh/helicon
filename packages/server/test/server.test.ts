@@ -2746,6 +2746,31 @@ describe("file viewer", () => {
     assert.deepEqual(found.files.map((f: { path: string }) => f.path), ["docs/guide.md"], "node_modules is not searched");
   });
 
+  it("finds a file made, renamed or deleted since the last search, and nothing past a link out of the project", async () => {
+    const { mkdir, rename, rm, symlink, writeFile } = await import("node:fs/promises");
+    const { dirname, join } = await import("node:path");
+    const { base, root, cwd } = await project();
+    const find = async (query: string) =>
+      ((await get(base, `/api/files/search?cwd=${encodeURIComponent(cwd)}&q=${encodeURIComponent(query)}`)).files as { path: string }[]).map((f) => f.path).sort();
+    assert.deepEqual(await find("guide"), ["docs/guide.md"]);
+    await writeFile(join(root, "docs", "guide-two.md"), "");
+    assert.deepEqual(await find("guide"), ["docs/guide-two.md", "docs/guide.md"]);
+    await rename(join(root, "docs", "guide.md"), join(root, "docs", "manual.md"));
+    assert.deepEqual(await find("guide"), ["docs/guide-two.md"]);
+    const outside = join(dirname(root), "helicon-outside-search");
+    await mkdir(outside, { recursive: true });
+    await writeFile(join(outside, "guide-secret.md"), "");
+    try {
+      await rm(join(root, "docs"), { recursive: true });
+      await symlink(outside, join(root, "docs"), process.platform === "win32" ? "junction" : "dir");
+      assert.deepEqual(await find("guide"), []);
+      assert.deepEqual(await find("secret"), []);
+      assert.deepEqual(await find("../helicon"), []);
+    } finally {
+      await rm(outside, { recursive: true });
+    }
+  });
+
   describe("undoing a thread's edits", () => {
     const read = async (root: string, name: string) => (await import("node:fs/promises")).readFile(`${root}/${name}`, "utf8");
     const revert = (base: string, cwd: string, path: string, steps: unknown) => send(base, "/api/files/revert", { cwd, path, steps });
