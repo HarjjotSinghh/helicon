@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { mkdir, readFile, readlink, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { decodeCliOutput } from "@helicon/daemon";
+import { McpInputError } from "./mcp.js";
 import { extractFramed, framedScript, shellQuote } from "./ssh.js";
 
 /**
@@ -119,17 +120,44 @@ async function readOrNull(path: string): Promise<string | null> {
   }
 }
 
+const MAX_LINKS = 40;
+
+/** The file a path leads to, also when the last link points at one that is not there yet. */
+async function followLinks(path: string): Promise<string> {
+  let file = path;
+  for (let links = 0; links < MAX_LINKS; links++) {
+    try {
+      return await realpath(file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw error;
+      }
+    }
+    const link = await readlink(file).catch(() => null);
+    if (link === null) {
+      return file;
+    }
+    file = resolve(await realpath(dirname(file)), link);
+  }
+  throw new Error(`${path} leads through too many links.`);
+}
+
 /** Swaps a file's contents in one step, through any symlink and with the permissions it had. */
 export async function replaceFile(path: string, previous: string | null, next: string): Promise<void> {
-  const target = await realpath(path).catch(() => path);
-  if ((await readOrNull(target)) !== previous) {
-    throw new McpFileChanged();
-  }
+  const target = await followLinks(path);
+  const check = async () => {
+    if ((await readOrNull(target)) !== previous) {
+      throw new McpFileChanged();
+    }
+  };
+  await check();
   await mkdir(dirname(target), { recursive: true, mode: 0o700 });
   const mode = await stat(target).then((found) => found.mode & 0o777, () => 0o600);
   const temporary = `${target}.helicon-${randomUUID()}`;
   try {
     await writeFile(temporary, next, { mode, flag: "wx" });
+    // Again, right before the swap: Muse or an editor may have saved the file while the new one was written.
+    await check();
     await rename(temporary, target);
   } catch (error) {
     await rm(temporary, { force: true });
@@ -167,26 +195,47 @@ export function directPlace(options: {
 
 const USER_SETTINGS = '"${XDG_CONFIG_HOME:-$HOME/.config}/muse/settings.json"';
 const CHANGED_EXIT = 9;
+const UNREADABLE_EXIT = 8;
 
 /** `file` with symlinks followed, which plain POSIX `sh` has no single command for. */
-const FOLLOW_LINKS = `while [ -L "$file" ]; do
+const FOLLOW_LINKS = `links=0
+while [ -L "$file" ]; do
+  links=$((links + 1))
+  [ "$links" -le ${MAX_LINKS} ] || { echo "$file leads through too many links." >&2; exit 1; }
   link=$(readlink "$file") || exit 1
   case $link in /*) file=$link ;; *) file=$(dirname "$file")/$link ;; esac
 done`;
+
+/** Prints what is in `file` on one line. A file that cannot be read fails, rather than looking empty. */
+const CURRENT = `current() {
+  if [ -e "$file" ]; then
+    [ -f "$file" ] && [ -r "$file" ] && data=$(base64 < "$file") || return ${UNREADABLE_EXIT}
+    printf 'found:'
+    printf %s "$data" | tr -d '\\r\\n'
+  else
+    printf none
+  fi
+}`;
 
 const encode = (text: string) => Buffer.from(text, "utf8").toString("base64");
 
 export function readScript(file: string | null): string {
   return framedScript(`file=${file === null ? USER_SETTINGS : shellQuote(file)}
-if [ -e "$file" ]; then printf 'found:'; base64 < "$file" | tr -d '\\r\\n' || exit 1; else printf 'none'; fi`);
+${CURRENT}
+current || exit $?`);
 }
 
 export function writeScript(file: string | null, previous: string | null, next: string): string {
   return framedScript(`umask 077
 file=${file === null ? USER_SETTINGS : shellQuote(file)}
 ${FOLLOW_LINKS}
-if [ -e "$file" ]; then now=found:$(base64 < "$file" | tr -d '\\r\\n'); else now=none; fi
-[ "$now" = '${previous === null ? "none" : `found:${encode(previous)}`}' ] || exit ${CHANGED_EXIT}
+${CURRENT}
+previous='${previous === null ? "none" : `found:${encode(previous)}`}'
+check() {
+  now=$(current) || exit $?
+  [ "$now" = "$previous" ] || exit ${CHANGED_EXIT}
+}
+check
 mkdir -p "$(dirname "$file")" || exit 1
 new="$file.helicon-$$"
 trap 'rm -f "$new"' EXIT
@@ -194,6 +243,7 @@ if [ -e "$file" ]; then cp -p "$file" "$new" || exit 1; fi
 next='${encode(next)}'
 printf %s "$next" | base64 -d > "$new" 2>/dev/null || printf %s "$next" | base64 -D > "$new" || exit 1
 [ "$(base64 < "$new" | tr -d '\\r\\n')" = "$next" ] || exit 1
+check
 mv -f "$new" "$file" || exit 1`);
 }
 
@@ -218,6 +268,9 @@ export function shellPlace(options: {
     if (body === null) {
       if (result.exitCode === CHANGED_EXIT) {
         throw new McpFileChanged();
+      }
+      if (result.exitCode === UNREADABLE_EXIT) {
+        throw new McpInputError("The settings file cannot be read, so Helicon left it as it is.");
       }
       throw options.unreachable(result);
     }

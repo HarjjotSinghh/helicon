@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { McpFileChanged, defaultRun, directPlace, replaceFile, runWithin, shellPlace, type McpPlace } from "../src/mcpPlace.js";
+import { McpFileChanged, defaultRun, directPlace, replaceFile, runWithin, shellPlace, writeScript, type McpPlace } from "../src/mcpPlace.js";
 
 const posix = { skip: process.platform === "win32" ? "needs a POSIX shell" : false };
 const folder = () => mkdtemp(join(tmpdir(), "helicon-place-"));
@@ -56,6 +56,22 @@ describe("replacing a settings file", () => {
     assert.equal(await readFile(join(dir, "real.json"), "utf8"), "new");
     assert.equal((await stat(join(dir, "real.json"))).mode & 0o777, 0o640);
     assert.ok((await lstat(join(dir, "settings.json"))).isSymbolicLink());
+  });
+
+  it("creates the file a link points to, and keeps the link", posix, async () => {
+    const dir = await folder();
+    await symlink("dotfiles/settings.json", join(dir, "settings.json"));
+    await replaceFile(join(dir, "settings.json"), null, "new");
+    assert.equal(await readFile(join(dir, "dotfiles", "settings.json"), "utf8"), "new");
+    assert.ok((await lstat(join(dir, "settings.json"))).isSymbolicLink());
+  });
+
+  it("refuses links that lead in a circle", posix, async () => {
+    const dir = await folder();
+    await symlink("b", join(dir, "a"));
+    await symlink("a", join(dir, "b"));
+    await assert.rejects(replaceFile(join(dir, "a"), null, "new"));
+    await assert.rejects(shell(dir, dir).write(join(dir, "a"), null, "new"), /unreachable 1/);
   });
 
   it("refuses when something else wrote to the file first", async () => {
@@ -119,6 +135,27 @@ describe("a Muse behind a shell", posix, () => {
     await assert.rejects(place.write(file, "old", "newer"), McpFileChanged);
     await assert.rejects(place.write(file, null, "newer"), McpFileChanged);
     assert.equal(await place.read(file), "new");
+  });
+
+  it("says a file cannot be read rather than taking it for an empty one", async () => {
+    const home = await folder();
+    const place = shell(home, home);
+    // A folder in the file's place is unreadable for every user, root included.
+    await mkdir(join(home, ".mcp.json"));
+    await assert.rejects(place.read(join(home, ".mcp.json")), /cannot be read/);
+    await assert.rejects(place.write(join(home, ".mcp.json"), "", "new"), /cannot be read/);
+  });
+
+  it("refuses a file that changes while the new one is being written", async () => {
+    const home = await folder();
+    const file = join(home, ".mcp.json");
+    const script = writeScript(file, "old", "new");
+    await writeFile(file, "old");
+    const meddle = script.replace("\ncheck\nmv ", `\nprintf theirs > ${file}\ncheck\nmv `);
+    assert.notEqual(meddle, script);
+    assert.equal((await defaultRun("sh", ["-s"], { input: meddle })).exitCode, 9);
+    assert.equal(await readFile(file, "utf8"), "theirs");
+    assert.deepEqual(await readdir(home), [".mcp.json"]);
   });
 
   it("runs Muse in the project's folder and passes on its exit code", async () => {
