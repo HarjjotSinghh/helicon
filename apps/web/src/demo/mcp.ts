@@ -55,7 +55,10 @@ export class DemoMcp {
   private loginAt = 0;
 
   async list(scope: McpScope): Promise<McpListing> {
-    return { servers: [...(scope.cwd ? this.project : []), ...this.servers].map((server) => ({ ...server })), where: "this computer", agents: true, check: this.last };
+    // A project's server stands in for one of the user's with the same name.
+    const project = scope.cwd ? this.project : [];
+    const user = this.servers.filter((server) => !project.some(({ name }) => name === server.name));
+    return { servers: [...project, ...user].map((server) => ({ ...server })), where: "this computer", agents: true, check: this.last };
   }
 
   async add(scope: McpScope, input: McpServerInput): Promise<McpListing> {

@@ -24,10 +24,9 @@ describe("demo MCP servers", () => {
     assert.ok((await mcp.list(project)).servers.some((server) => server.name === "repo-tools"));
     await mcp.add(user, input("repo-tools"));
     await mcp.setEnabled(project, "repo-tools", false);
-    const { servers } = await mcp.list(project);
-    assert.deepEqual(
-      servers.filter((server) => server.name === "repo-tools").map(({ source, enabled }) => [source, enabled]),
-      [["project", false], ["user", true]],
-    );
+    const rows = async (scope: typeof project | typeof user) =>
+      (await mcp.list(scope)).servers.filter((server) => server.name === "repo-tools").map(({ source, enabled }) => [source, enabled]);
+    assert.deepEqual(await rows(project), [["project", false]]);
+    assert.deepEqual(await rows(user), [["user", true]]);
   });
 });
