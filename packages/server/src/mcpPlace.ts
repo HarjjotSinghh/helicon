@@ -1,0 +1,238 @@
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import type { Readable, Writable } from "node:stream";
+import { decodeCliOutput } from "@helicon/daemon";
+import { extractFramed, framedScript, shellQuote } from "./ssh.js";
+
+/**
+ * Where a Muse installation keeps its MCP settings, and how to run its CLI there: on this computer, inside WSL,
+ * or on an SSH host. The last two are reached with short POSIX scripts written to a shell's stdin, so nothing in
+ * a settings file ever appears on a command line.
+ */
+
+export interface RunResult {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+  /** The program itself could not be started. */
+  missing: boolean;
+}
+
+export interface RunOptions {
+  cwd?: string;
+  env?: Record<string, string | undefined>;
+  input?: string;
+}
+
+export type RunFn = (command: string, args: string[], options: RunOptions) => Promise<RunResult>;
+
+const RUN_TIMEOUT_MS = 30_000;
+
+/** Runs a short command. Never rejects: a program that is not there comes back as `missing`. */
+export const defaultRun: RunFn = (command, args, options) =>
+  new Promise((resolvePromise) => {
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    let timedOut = false;
+    const child = spawn(command, args, { cwd: options.cwd, env: options.env ?? process.env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, RUN_TIMEOUT_MS);
+    const finish = (exitCode: number, missing: boolean, failure?: string) => {
+      clearTimeout(timer);
+      resolvePromise({
+        stdout: decodeCliOutput(Buffer.concat(stdout)),
+        stderr: failure ?? decodeCliOutput(Buffer.concat(stderr)),
+        exitCode,
+        missing,
+      });
+    };
+    child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
+    child.on("error", (error: NodeJS.ErrnoException) => finish(127, error.code === "ENOENT", error.message));
+    child.on("close", (code) => finish(code ?? 255, false, timedOut ? "It did not finish within 30 seconds." : undefined));
+    child.stdin.on("error", () => undefined);
+    child.stdin.end(options.input ?? "");
+  });
+
+/** A running `muse mcp login`: readable output, a stdin for a pasted address, and a way to stop it. */
+export interface McpLoginChild {
+  stdin: Writable;
+  stdout: Readable;
+  stderr: Readable;
+  on(event: "close" | "error", listener: (arg: unknown) => void): void;
+  kill(): void;
+}
+
+export type McpLoginSpawn = (command: string, args: string[], options: Omit<RunOptions, "input">) => McpLoginChild;
+
+export const defaultMcpLoginSpawn: McpLoginSpawn = (command, args, options) =>
+  spawn(command, args, {
+    cwd: options.cwd,
+    env: options.env ?? process.env,
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+  }) as unknown as McpLoginChild;
+
+/** The settings file changed between reading and writing it, so nothing was written. */
+export class McpFileChanged extends Error {}
+
+export interface McpPlace {
+  /** The same for every project that shares this Muse installation and its user settings. */
+  key: string;
+  /** For people: "this computer", "WSL (Ubuntu)", "devbox". */
+  label: string;
+  /** Muse runs here as an ordinary process, so other agents' configs sit beside it. */
+  direct: boolean;
+  /** Runs `muse <args>` in the project's folder. */
+  muse(args: string[]): Promise<RunResult>;
+  /** Reads a settings file; `null` names the user's own. Resolves to null when there is none. */
+  read(file: string | null): Promise<string | null>;
+  /** Replaces a settings file, unless it no longer holds `previous`. */
+  write(file: string | null, previous: string | null, next: string): Promise<void>;
+  /** Starts `muse mcp login`. `headless` ones wait for the address to be pasted into stdin. */
+  login(name: string): { child: McpLoginChild; headless: boolean };
+}
+
+async function readOrNull(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/** Swaps a file's contents in one step, through any symlink and with the permissions it had. */
+export async function replaceFile(path: string, previous: string | null, next: string): Promise<void> {
+  const target = await realpath(path).catch(() => path);
+  if ((await readOrNull(target)) !== previous) {
+    throw new McpFileChanged();
+  }
+  await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+  const mode = await stat(target).then((found) => found.mode & 0o777, () => 0o600);
+  const temporary = `${target}.helicon-${randomUUID()}`;
+  try {
+    await writeFile(temporary, next, { mode, flag: "wx" });
+    await rename(temporary, target);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+}
+
+export function directPlace(options: {
+  key: string;
+  /** Turns `muse` arguments into the command that runs them. */
+  plan: (args: string[]) => { command: string; args: string[] };
+  cwd: string;
+  env: Record<string, string | undefined>;
+  settings: string;
+  run: RunFn;
+  spawnLogin: McpLoginSpawn;
+}): McpPlace {
+  const { cwd, env } = options;
+  return {
+    key: options.key,
+    label: "this computer",
+    direct: true,
+    muse: (args) => {
+      const plan = options.plan(args);
+      return options.run(plan.command, plan.args, { cwd, env });
+    },
+    read: (file) => readOrNull(file ?? options.settings),
+    write: (file, previous, next) => replaceFile(file ?? options.settings, previous, next),
+    login: (name) => {
+      const plan = options.plan(["mcp", "login", name]);
+      return { child: options.spawnLogin(plan.command, plan.args, { cwd, env }), headless: false };
+    },
+  };
+}
+
+const USER_SETTINGS = '"${XDG_CONFIG_HOME:-$HOME/.config}/muse/settings.json"';
+const CHANGED_EXIT = 9;
+
+/** `file` with symlinks followed, which plain POSIX `sh` has no single command for. */
+const FOLLOW_LINKS = `while [ -L "$file" ]; do
+  link=$(readlink "$file") || exit 1
+  case $link in /*) file=$link ;; *) file=$(dirname "$file")/$link ;; esac
+done`;
+
+const encode = (text: string) => Buffer.from(text, "utf8").toString("base64");
+
+export function readScript(file: string | null): string {
+  return framedScript(`file=${file === null ? USER_SETTINGS : shellQuote(file)}
+if [ -e "$file" ]; then printf 'found:'; base64 < "$file" | tr -d '\\r\\n' || exit 1; else printf 'none'; fi`);
+}
+
+export function writeScript(file: string | null, previous: string | null, next: string): string {
+  return framedScript(`umask 077
+file=${file === null ? USER_SETTINGS : shellQuote(file)}
+${FOLLOW_LINKS}
+if [ -e "$file" ]; then now=found:$(base64 < "$file" | tr -d '\\r\\n'); else now=none; fi
+[ "$now" = '${previous === null ? "none" : `found:${encode(previous)}`}' ] || exit ${CHANGED_EXIT}
+mkdir -p "$(dirname "$file")" || exit 1
+new="$file.helicon-$$"
+trap 'rm -f "$new"' EXIT
+if [ -e "$file" ]; then cp -p "$file" "$new" || exit 1; fi
+next='${encode(next)}'
+printf %s "$next" | base64 -d > "$new" 2>/dev/null || printf %s "$next" | base64 -D > "$new" || exit 1
+[ "$(base64 < "$new" | tr -d '\\r\\n')" = "$next" ] || exit 1
+mv -f "$new" "$file" || exit 1`);
+}
+
+export function shellPlace(options: {
+  key: string;
+  label: string;
+  folder: string;
+  /** The words that run Muse there, before its arguments. */
+  muse: string[];
+  /** Feeds a script to `sh -s` there. */
+  sh: (script: string) => Promise<RunResult>;
+  /** Turns a failed connection into an error that says what to fix. */
+  unreachable: (result: RunResult) => Error;
+  spawnLogin: (argv: string[]) => McpLoginChild;
+  /** The sign-in page's answer cannot come back to that machine by itself. */
+  headless: boolean;
+}): McpPlace {
+  const cd = options.folder ? `cd ${shellQuote(options.folder)} || exit 1\n` : "";
+  const framed = async (script: string): Promise<string> => {
+    const result = await options.sh(script);
+    const body = extractFramed(result.stdout);
+    if (body === null) {
+      if (result.exitCode === CHANGED_EXIT) {
+        throw new McpFileChanged();
+      }
+      throw options.unreachable(result);
+    }
+    return body;
+  };
+  return {
+    key: options.key,
+    label: options.label,
+    direct: false,
+    muse: async (args) => {
+      const words = [...options.muse, ...args].map(shellQuote).join(" ");
+      // Muse's own exit code goes in the frame, so it is not mistaken for the connection's.
+      const body = await framed(framedScript(`${cd}${words} </dev/null\nprintf '\\n%s' "$?"`));
+      const at = body.trimEnd().lastIndexOf("\n");
+      return { stdout: body.slice(0, Math.max(at, 0)), stderr: "", exitCode: Number(body.slice(at + 1).trim()) || 0, missing: false };
+    },
+    read: async (file) => {
+      const body = (await framed(readScript(file))).trim();
+      return body.startsWith("found:") ? Buffer.from(body.slice("found:".length), "base64").toString("utf8") : null;
+    },
+    write: async (file, previous, next) => {
+      await framed(writeScript(file, previous, next));
+    },
+    login: (name) => ({
+      child: options.spawnLogin([...options.muse, "mcp", "login", name, ...(options.headless ? ["--headless"] : [])]),
+      headless: options.headless,
+    }),
+  };
+}
