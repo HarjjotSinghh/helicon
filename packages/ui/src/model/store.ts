@@ -16,6 +16,7 @@ import type {
   YoloSettings,
 } from "../types.js";
 import type { EchoAttachment, ThreadFold } from "./fold.js";
+import type { McpLoginState, McpScopeState } from "./mcp.js";
 import type { UpdateState } from "./updates.js";
 
 /** A tiny external store: immutable snapshots plus change listeners, read through useSyncExternalStore-style hooks. */
@@ -189,7 +190,9 @@ export type Route =
   | { kind: "new"; cwd: string | null }
   | { kind: "thread"; sessionId: string }
   | { kind: "usage" }
-  | { kind: "settings" };
+  | { kind: "settings" }
+  /** The MCP servers page, for one project or for the servers every project shares. */
+  | { kind: "mcp"; cwd: string | null };
 
 export interface ThreadState {
   load: "idle" | "loading" | "ready" | "error";
@@ -271,6 +274,9 @@ export interface AppState {
   metaApiKeyInherited: boolean;
   /** The in-app device-code login in progress, if any; null once closed or never started. */
   accountLogin: AccountLoginState | null;
+  /** MCP servers by `mcpKey(scope)`. */
+  mcp: Record<string, McpScopeState>;
+  mcpLogin: McpLoginState | null;
   /** The plan window per account, from `GET /api/plan-usage` and the `plan-usage` event. */
   planUsageByAccount: import("../types.js").PlanUsageByAccount;
   /** Each thread's file viewer. */
@@ -327,6 +333,8 @@ export function initialState(prefs: Prefs): AppState {
     hostError: null,
     planUsage: null,
     accounts: null,
+    mcp: {},
+    mcpLogin: null,
     metaApiKeyInherited: false,
     accountLogin: null,
     planUsageByAccount: {},

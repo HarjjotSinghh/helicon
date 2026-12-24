@@ -22,6 +22,7 @@ import { withSettled } from "./changes.js";
 import { describeTool, modelDisplayName, type RevertStep } from "./format.js";
 import { fileKey, fileTarget, type LineRange } from "./files.js";
 import { goalPrompt } from "./goal.js";
+import { McpManager } from "./mcpManager.js";
 import { isSshPath } from "./paths.js";
 import {
   INIT_PROMPT,
@@ -130,6 +131,11 @@ export function browserPlatform(): Platform {
   };
 }
 
+/** Pages that open over the thread or project you were in, and go back to it. */
+function isOverlay(route: Route): boolean {
+  return route.kind === "usage" || route.kind === "settings" || route.kind === "mcp";
+}
+
 export function routeToHash(route: Route): string {
   switch (route.kind) {
     case "home":
@@ -142,6 +148,8 @@ export function routeToHash(route: Route): string {
       return "#/usage";
     case "settings":
       return "#/settings";
+    case "mcp":
+      return route.cwd ? `#/mcp/${encodeURIComponent(route.cwd)}` : "#/mcp";
   }
 }
 
@@ -152,6 +160,10 @@ export function hashToRoute(hash: string): Route {
   }
   if (h === "/settings") {
     return { kind: "settings" };
+  }
+  const mcp = h.match(/^\/mcp(?:\/(.+))?$/);
+  if (mcp) {
+    return { kind: "mcp", cwd: mcp[1] ? decodeURIComponent(mcp[1]) : null };
   }
   const thread = h.match(/^\/t\/(.+)$/);
   if (thread) {
@@ -321,6 +333,7 @@ export class HeliconController {
   /** The main route Back leaves the settings/usage pages for; cleared once back on a main route. */
   private returnRoute: Route | null = null;
 
+  readonly mcp: McpManager;
   private updates: UpdateManager | null = null;
   private notifications: NotificationManager | null = null;
   /** Kept as well as the manager, because asking for permission is the shell's job, not the manager's. */
@@ -334,6 +347,16 @@ export class HeliconController {
     this.store = new Store(initialState(revivePrefs(platform.loadPrefs(), fallback)));
     // Carries a pre-YOLO snapshot over a reload: the field itself is per-launch, but prefs are not.
     this.preYolo = this.state.prefs.preYolo;
+    this.mcp = new McpManager({
+      client,
+      state: () => this.state,
+      update: (fn) => this.update(fn),
+      toast: (tone, title, detail) => this.toast(tone, title, detail),
+      setBusy: (key, on) => this.setBusy(key, on),
+      schedule: (fn, ms) => platform.schedule(fn, ms),
+      cancel: (handle) => platform.cancel(handle),
+      now: () => platform.now(),
+    });
   }
 
   private get state(): AppState {
@@ -437,6 +460,7 @@ export class HeliconController {
 
   dispose(): void {
     this.disposed = true;
+    this.mcp.dispose();
     for (const dispose of this.disposers.splice(0)) {
       dispose();
     }
@@ -663,7 +687,8 @@ export class HeliconController {
 
   /** Leaves the settings/usage pages for wherever the user was before opening them. */
   goBack(): void {
-    this.navigate(this.returnRoute ?? { kind: "home" });
+    // The MCP servers page belongs to Settings, however it was reached.
+    this.navigate(this.state.route.kind === "mcp" ? { kind: "settings" } : (this.returnRoute ?? { kind: "home" }));
   }
 
   openThread(sessionId: string): void {
@@ -685,8 +710,8 @@ export class HeliconController {
     if (route.kind === "thread" && this.state.sessionsLoaded && !this.state.sessions[route.sessionId]) {
       route = { kind: "home" };
     }
-    const overlay = route.kind === "usage" || route.kind === "settings";
-    const wasOverlay = previous.kind === "usage" || previous.kind === "settings";
+    const overlay = isOverlay(route);
+    const wasOverlay = isOverlay(previous);
     if (overlay) {
       if (!wasOverlay) {
         this.returnRoute = previous;
