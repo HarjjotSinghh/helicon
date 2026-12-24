@@ -161,11 +161,12 @@ describe("a Muse behind a shell", posix, () => {
   it("runs Muse in the project's folder and passes on its exit code", async () => {
     const home = await folder();
     const fake = join(home, "fake muse");
-    await writeFile(fake, '#!/bin/sh\nprintf "%s|" "$PWD" "$@"\nexit 3\n', { mode: 0o755 });
+    await writeFile(fake, '#!/bin/sh\nprintf "%s|" "$PWD" "$@"\necho "not signed in" >&2\nexit 3\n', { mode: 0o755 });
     const project = join(home, "app");
     await mkdir(project);
     const result = await shell(home, project, [fake]).muse(["mcp", "logout", "a b; $(touch x)"]);
     assert.equal(result.exitCode, 3);
+    assert.equal(result.stderr.trim(), "not signed in");
     assert.match(result.stdout, /\/app\|mcp\|logout\|a b; \$\(touch x\)\|$/);
     assert.equal((await shell(home, project, ["helicon-no-such-muse"]).muse([])).exitCode, 127);
   });

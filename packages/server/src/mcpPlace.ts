@@ -262,7 +262,7 @@ export function shellPlace(options: {
   headless: boolean;
 }): McpPlace {
   const cd = options.folder ? `cd ${shellQuote(options.folder)} || exit 1\n` : "";
-  const framed = async (script: string): Promise<string> => {
+  const framed = async (script: string): Promise<{ body: string; stderr: string }> => {
     const result = await options.sh(script);
     const body = extractFramed(result.stdout);
     if (body === null) {
@@ -274,7 +274,7 @@ export function shellPlace(options: {
       }
       throw options.unreachable(result);
     }
-    return body;
+    return { body, stderr: result.stderr };
   };
   return {
     key: options.key,
@@ -283,12 +283,12 @@ export function shellPlace(options: {
     muse: async (args) => {
       const words = [...options.muse, ...args].map(shellQuote).join(" ");
       // Muse's own exit code goes in the frame, so it is not mistaken for the connection's.
-      const body = await framed(framedScript(`${cd}${words} </dev/null\nprintf '\\n%s' "$?"`));
+      const { body, stderr } = await framed(framedScript(`${cd}${words} </dev/null\nprintf '\\n%s' "$?"`));
       const at = body.trimEnd().lastIndexOf("\n");
-      return { stdout: body.slice(0, Math.max(at, 0)), stderr: "", exitCode: Number(body.slice(at + 1).trim()) || 0, missing: false };
+      return { stdout: body.slice(0, Math.max(at, 0)), stderr, exitCode: Number(body.slice(at + 1).trim()) || 0, missing: false };
     },
     read: async (file) => {
-      const body = (await framed(readScript(file))).trim();
+      const body = (await framed(readScript(file))).body.trim();
       return body.startsWith("found:") ? Buffer.from(body.slice("found:".length), "base64").toString("utf8") : null;
     },
     write: async (file, previous, next) => {
