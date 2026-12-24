@@ -47,9 +47,9 @@ export const MASK = "\u2022\u2022\u2022\u2022\u2022\u2022";
 
 const REVISION_KEY = randomBytes(32);
 
-/** Stands for a server's command, arguments and address without giving anything in them away. */
-export function revisionOf(command: string | null, args: string[], url: string | null): string {
-  return createHmac("sha256", REVISION_KEY).update(JSON.stringify([command, args, url])).digest("hex").slice(0, 32);
+/** Stands for a server's command, arguments and address, and anything else that tells it from another, without giving them away. */
+export function revisionOf(command: string | null, args: string[], url: string | null, ...more: unknown[]): string {
+  return createHmac("sha256", REVISION_KEY).update(JSON.stringify([command, args, url, ...more])).digest("hex").slice(0, 32);
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

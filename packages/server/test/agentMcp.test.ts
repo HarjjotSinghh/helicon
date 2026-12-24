@@ -92,6 +92,14 @@ describe("servers from other agents", () => {
     assert.notEqual(servers[1]!.revision, servers[2]!.revision);
   });
 
+  it("tells them apart when only the variables they read differ", async () => {
+    const file = (name: string) => join(HOME, ".config", "opencode", name);
+    const config = (variable: string) => JSON.stringify({ mcp: { search: { type: "local", command: ["run"], environment: { KEY: `{env:${variable}}` } } } });
+    const { servers } = await scan({ [file("opencode.json")]: config("WORK_KEY"), [file("opencode.jsonc")]: config("HOME_KEY") });
+    assert.deepEqual(servers.map(({ values }) => values[0]!.text), ["${WORK_KEY}", "${HOME_KEY}"]);
+    assert.notEqual(servers[0]!.revision, servers[1]!.revision);
+  });
+
   it("names a file it could not read and still lists the others", async () => {
     const { servers, failed } = await scan({
       [join(HOME, ".claude.json")]: "{ broken",

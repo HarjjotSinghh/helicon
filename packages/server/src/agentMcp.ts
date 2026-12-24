@@ -124,7 +124,7 @@ function toRow(agent: AgentId, name: string, project: string | null, found: Foun
       url: address?.text ?? null,
       urlMasked: address?.masked ?? false,
       values: found.values,
-      revision: revisionOf(command, http ? [] : args, http ? url : null),
+      revision: revisionOf(command, http ? [] : args, http ? url : null, found.values),
       rawArgs: http ? [] : args,
       rawUrl: http ? url : null,
     },
