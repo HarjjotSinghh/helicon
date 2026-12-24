@@ -1088,6 +1088,28 @@ describe("HeliconController", () => {
     stop();
   });
 
+  it("does not send a queued message removed while it waited for a permission change", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    client.handler?.({ type: "msp", sessionId: "s1", method: "turn/started", params: { sessionId: "s1", turnId: "live-1" }, at: 1 });
+    let answer = () => {};
+    client.setApprovalMode = () => new Promise((resolve) => (answer = resolve));
+    const before = client.sent.length;
+    const change = controller.setMode("denyUnmatched");
+    const removed = controller.send("removed");
+    const kept = controller.send("kept");
+    const echoes = () => controller.store.get().threads["s1"]!.fold.echoes;
+    assert.deepEqual(echoes().map(({ text }) => text), ["removed", "kept"]);
+    await controller.unqueue("s1", echoes()[0]!);
+    answer();
+    await change;
+    assert.deepEqual(await Promise.all([removed, kept]), [true, true]);
+    assert.deepEqual(client.sent.slice(before).map(({ text }) => text), ["kept"]);
+    assert.deepEqual(controller.store.get().toasts, []);
+    stop();
+  });
+
   it("does not bring back an older permission choice after YOLO was switched on", async () => {
     const client = new FakeClient();
     const { controller, stop } = await started(client);

@@ -1317,7 +1317,12 @@ export class HeliconController {
       // Permissions chosen just before a message: it must not run under the older ones.
       const permissions = this.settingChanges.get(`${sessionId}:approvalMode`);
       if (permissions) {
+        this.waitingSends.add(echo.localId);
         await permissions.settled;
+        if (!this.waitingSends.delete(echo.localId)) {
+          // Removed from the queue meanwhile, so there is nothing left to send or to say about it.
+          return true;
+        }
         if (permissions.failed === permissions.latest) {
           throw new Error("The permissions you chose for this thread could not be set.");
         }
@@ -1388,6 +1393,7 @@ export class HeliconController {
 
   async unqueue(sessionId: string, echo: LocalEcho): Promise<void> {
     if (!echo.turnId) {
+      this.waitingSends.delete(echo.localId);
       this.patchFold(sessionId, (f) => removeEcho(f, echo.localId));
       return;
     }
@@ -1681,6 +1687,9 @@ export class HeliconController {
   }
 
   // ---------------------------------------------------------------- composer settings
+
+  /** Messages held back until a permission change settles. One taken out of here is not sent. */
+  private readonly waitingSends = new Set<string>();
 
   /** The changes still under way for each thread and setting, and what Muse last accepted. */
   private readonly settingChanges = new Map<string, SettingChanges>();
