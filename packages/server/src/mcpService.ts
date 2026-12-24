@@ -97,6 +97,7 @@ export interface McpDeps {
   pollMs?: number;
   checkTimeoutMs?: number;
   loginTimeoutMs?: number;
+  loginStopMs?: number;
 }
 
 const CHECK_POLL_MS = 300;
@@ -105,7 +106,7 @@ const CHECK_TIMEOUT_MS = 45_000;
 const ANSWER_TIMEOUT_MS = 15_000;
 const LOGIN_URL_TIMEOUT_MS = 30_000;
 const LOGIN_TIMEOUT_MS = 10 * 60_000;
-/** How long a change waits for a stopped sign-in to be gone. */
+/** How long a change waits for a stopped sign-in to be gone, before and again after forcing it. */
 const LOGIN_STOP_MS = 3_000;
 /** Finished sign-ins kept so the page can still read how they ended. */
 const LOGINS_KEPT = 20;
@@ -601,9 +602,7 @@ export class McpService {
   private async holdLogins(place: McpPlace, name: string, reason: string, cwd: string | null = null): Promise<() => void> {
     const key = serverKey(place, name);
     this.changing.set(key, (this.changing.get(key) ?? 0) + 1);
-    const stopped = this.stopLogins(place, name, reason, cwd).map((login) => login.closed);
-    await within(LOGIN_STOP_MS, Promise.all(stopped)).catch(() => undefined);
-    return () => {
+    const release = () => {
       const left = this.changing.get(key)! - 1;
       if (left) {
         this.changing.set(key, left);
@@ -611,6 +610,19 @@ export class McpService {
         this.changing.delete(key);
       }
     };
+    const stopped = this.stopLogins(place, name, reason, cwd);
+    const gone = () => within(this.deps.loginStopMs ?? LOGIN_STOP_MS, Promise.all(stopped.map((login) => login.closed)));
+    try {
+      await gone().catch(() => {
+        stopped.forEach((login) => login.child.kill("SIGKILL"));
+        return gone();
+      });
+    } catch {
+      release();
+      // It could still save itself after the change.
+      throw new McpError(409, `The last sign-in to ${name} has not stopped yet, so nothing was changed. Try again in a moment.`);
+    }
+    return release;
   }
 
   async close(): Promise<void> {

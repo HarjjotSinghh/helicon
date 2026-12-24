@@ -21,7 +21,7 @@ class LoginChild extends EventEmitter {
   stdout = new PassThrough();
   stderr = new PassThrough();
   killed = false;
-  kill() {
+  kill(_signal?: string) {
     this.killed = true;
     setImmediate(() => this.emit("close", null));
   }
@@ -521,6 +521,32 @@ describe("signing in to a server", () => {
     assert.ok(during);
     await during;
     muse.state.beforeWrite = null;
+    const again = assert.rejects(muse.service.login("", null, "remote"), /was cancelled/);
+    await tick();
+    assert.equal(muse.logins.length, 2, "it can start again afterwards");
+    await muse.service.close();
+    await again;
+  });
+
+  it("forces a sign-in that will not stop, and changes nothing while one is still running", async () => {
+    const muse = fakeMuse({ user: remote }, { loginStopMs: 20 });
+    const starting = muse.service.login("", null, "remote");
+    await tick();
+    const child = muse.logins[0]!;
+    const signals: (string | undefined)[] = [];
+    child.kill = (signal?: string) => void signals.push(signal);
+    child.stdout.write(`${authorize("http://127.0.0.1:1/cb")}\n`);
+    await tick();
+    await assert.rejects(muse.service.logout("", null, "remote"), { status: 409, message: /has not stopped yet/ });
+    await starting;
+    assert.deepEqual(signals, [undefined, "SIGKILL"]);
+    await assert.rejects(muse.service.remove("", null, "remote"), { status: 409 });
+    assert.ok(muse.saved()["remote"]);
+    assert.ok(!muse.ran.some((args) => args[1] === "logout"));
+
+    child.kill = (signal?: string) => void (signal && child.emit("close", null));
+    await muse.service.logout("", null, "remote");
+    assert.ok(muse.ran.some((args) => args[1] === "logout"));
     const again = assert.rejects(muse.service.login("", null, "remote"), /was cancelled/);
     await tick();
     assert.equal(muse.logins.length, 2, "it can start again afterwards");

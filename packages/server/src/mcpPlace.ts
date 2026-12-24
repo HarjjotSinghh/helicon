@@ -76,7 +76,7 @@ export interface McpLoginChild {
   stdout: Readable;
   stderr: Readable;
   on(event: "close" | "error", listener: (arg: unknown) => void): void;
-  kill(): void;
+  kill(signal?: "SIGKILL"): void;
 }
 
 export type McpLoginSpawn = (command: string, args: string[], options: Omit<RunOptions, "input">) => McpLoginChild;
