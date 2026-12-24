@@ -554,6 +554,29 @@ describe("signing in to a server", () => {
     await again;
   });
 
+  it("waits for a stopped sign-in it no longer lists, and for one a signal could not reach", async () => {
+    const muse = fakeMuse({ user: remote }, { loginStopMs: 20 });
+    const starting = assert.rejects(muse.service.login("", null, "remote"), /could not be signalled/);
+    await tick();
+    const child = Object.assign(muse.logins[0]!, { pid: 1 });
+    child.kill = () => undefined;
+    // Before it gave an address, so there is nothing left for the page to ask about.
+    child.emit("error", new Error("could not be signalled"));
+    await starting;
+    await assert.rejects(muse.service.logout("", null, "remote"), { status: 409 });
+    assert.ok(!muse.ran.some((args) => args[1] === "logout"));
+    child.emit("close", null);
+    await muse.service.logout("", null, "remote");
+
+    const missing = assert.rejects(muse.service.login("", null, "remote"), /ENOENT/);
+    await tick();
+    muse.logins[1]!.kill = () => undefined;
+    muse.logins[1]!.emit("error", new Error("spawn muse ENOENT"));
+    await missing;
+    await muse.service.logout("", null, "remote");
+    await muse.service.close();
+  });
+
   it("reports why a sign-in could not start or finish", async () => {
     const muse = fakeMuse({ user: remote }, { loginTimeoutMs: 10 });
     const starting = muse.service.login("", null, "remote");

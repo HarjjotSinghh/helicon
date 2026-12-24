@@ -202,6 +202,8 @@ export class McpService {
   private readonly checking = new Map<string, { work: Promise<McpCheck>; outdated: Set<string> }>();
   private readonly probes = new Set<McpProbe>();
   private readonly logins = new Map<string, Login>();
+  /** Every sign-in whose process has not ended, also those no longer kept in `logins`. */
+  private readonly running = new Set<Login>();
   /** Servers being changed or signed out, with how many times at once. A sign-in started meanwhile could be for the old one. */
   private readonly changing = new Map<string, number>();
   /** Writes to one settings file wait for each other. A project's file is the same for every account. */
@@ -501,10 +503,13 @@ export class McpService {
     const { child, headless } = place.login(name);
     const closed = new Promise<void>((done) => {
       child.on("close", () => done());
-      child.on("error", () => done());
+      // An error is also how a signal that could not be sent is told, with the process still there.
+      child.on("error", () => child.pid === undefined && done());
     });
     const login: Login = { id: randomUUID(), name, state: "waiting", url: "", paste: headless, message: null, place, cwd, child, output: "", timer: null, closed, settle: () => undefined };
     this.logins.set(login.id, login);
+    this.running.add(login);
+    void closed.then(() => this.running.delete(login));
     for (const id of [...this.logins.keys()].slice(0, -LOGINS_KEPT)) {
       this.cancelLogin(id);
       this.logins.delete(id);
@@ -593,7 +598,7 @@ export class McpService {
 
   /** Stops the sign-ins still waiting for a server, in one project or, without `cwd`, everywhere its sign-in is used. */
   private stopLogins(place: McpPlace, name: string, reason?: string, cwd: string | null = null): Login[] {
-    const found = [...this.logins.values()].filter((login) => login.name === name && login.place.key === place.key && (cwd === null || login.cwd === cwd));
+    const found = [...this.running].filter((login) => login.name === name && login.place.key === place.key && (cwd === null || login.cwd === cwd));
     found.forEach((login) => this.cancelLogin(login.id, reason));
     return found;
   }

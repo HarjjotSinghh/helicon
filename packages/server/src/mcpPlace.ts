@@ -72,6 +72,8 @@ export const defaultRun: RunFn = runWithin(RUN_TIMEOUT_MS);
 
 /** A running `muse mcp login`: readable output, a stdin for a pasted address, and a way to stop it. */
 export interface McpLoginChild {
+  /** Missing when the process could not be started. */
+  pid?: number | undefined;
   stdin: Writable;
   stdout: Readable;
   stderr: Readable;
