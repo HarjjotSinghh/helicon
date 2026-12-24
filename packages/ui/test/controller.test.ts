@@ -201,11 +201,24 @@ class FakeClient implements HeliconClient {
     this.feedSettings = { catchUp: patch.catchUp ?? this.feedSettings.catchUp };
     return { ...this.feedSettings };
   }
-  async setSessionModel() {}
+  models: string[] = [];
+  /** What the next changes to a thread's settings are answered with, one after another. */
+  settingErrors: Error[] = [];
+  async setSessionModel(_sessionId: string, modelId: string) {
+    this.models.push(modelId);
+    const error = this.settingErrors.shift();
+    if (error) {
+      throw error;
+    }
+  }
   approvalModes: { sessionId: string; mode: string }[] = [];
   approvalModeFailFor: Set<string> = new Set();
   async setApprovalMode(sessionId: string, mode: string) {
     this.approvalModes.push({ sessionId, mode });
+    const error = this.settingErrors.shift();
+    if (error) {
+      throw error;
+    }
     if (this.approvalModeFailFor.has(sessionId)) {
       throw new Error(`could not set the approval mode for ${sessionId}`);
     }
@@ -963,6 +976,31 @@ describe("HeliconController", () => {
     await controller.setYoloEnabled(false);
     await flushMicrotasks();
     assert.match(controller.store.get().toasts.at(-1)?.detail ?? "", /^2 threads kept full access\.$/);
+    stop();
+  });
+
+  it("loads a thread its restarted Muse does not have open, then changes its model and permissions", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    const meta = () => controller.store.get().threads["s1"]!.fold.meta;
+    const notLoaded = () => new HeliconError("not loaded", 409, "sessionNotLoaded");
+    client.settingErrors = [notLoaded()];
+    await controller.setModel("other-model");
+    assert.deepEqual(client.models, ["other-model", "other-model"]);
+    assert.equal(meta().modelId, "other-model");
+    assert.deepEqual(controller.store.get().toasts, []);
+
+    client.settingErrors = [notLoaded(), notLoaded()];
+    await controller.setModel("third-model");
+    assert.equal(client.models.length, 4);
+    assert.equal(meta().modelId, "other-model");
+    assert.equal(controller.store.get().toasts.at(-1)?.title, "Could not switch models");
+
+    client.settingErrors = [notLoaded()];
+    await controller.setMode("promptUnmatched");
+    assert.deepEqual(client.approvalModes.map(({ mode }) => mode), ["promptUnmatched", "promptUnmatched"]);
+    assert.equal(meta().approvalMode, "promptUnmatched");
     stop();
   });
 

@@ -1661,6 +1661,24 @@ export class HeliconController {
 
   // ---------------------------------------------------------------- composer settings
 
+  /**
+   * Changes a setting the thread already shows. A Muse that was restarted does not have the thread open, so it is
+   * loaded and asked once more; loading brings back the old value, hence `shown` again.
+   */
+  private async changeSetting(sessionId: string, shown: Parameters<HeliconController["patchMeta"]>[1], change: () => Promise<void>): Promise<void> {
+    try {
+      await change();
+    } catch (error) {
+      const kind = errorKind(error);
+      if (kind !== "sessionNotLoaded" && kind !== "sessionStreamMismatch") {
+        throw error;
+      }
+      await this.loadThread(sessionId);
+      this.patchMeta(sessionId, shown);
+      await change();
+    }
+  }
+
   async setModel(modelId: string): Promise<void> {
     const model = this.state.models.find((m) => m.modelId === modelId);
     if (model?.contributor && !this.state.prefs.contributorAck) {
@@ -1679,7 +1697,7 @@ export class HeliconController {
     const previous = this.state.threads[route.sessionId]?.fold.meta.modelId ?? null;
     this.patchMeta(route.sessionId, { modelId });
     try {
-      await this.client.setSessionModel(route.sessionId, modelId);
+      await this.changeSetting(route.sessionId, { modelId }, () => this.client.setSessionModel(route.sessionId, modelId));
     } catch (error) {
       this.patchMeta(route.sessionId, { modelId: previous });
       this.toast("error", "Could not switch models", errorMessage(error));
@@ -1701,7 +1719,7 @@ export class HeliconController {
     const previous = this.state.threads[route.sessionId]?.fold.meta.approvalMode ?? null;
     this.patchMeta(route.sessionId, { approvalMode: mode });
     try {
-      await this.client.setApprovalMode(route.sessionId, mode);
+      await this.changeSetting(route.sessionId, { approvalMode: mode }, () => this.client.setApprovalMode(route.sessionId, mode));
     } catch (error) {
       this.patchMeta(route.sessionId, { approvalMode: previous });
       this.toast("error", "Could not change permissions", errorMessage(error));
