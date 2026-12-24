@@ -387,7 +387,7 @@ export function McpPage() {
             <h1 ref={heading} tabIndex={-1} className="text-lg font-semibold text-fg outline-none">
               MCP servers
             </h1>
-            <p className="text-xs text-pretty text-muted">Tools and data that Muse Code can use in your threads. A change reaches a project once its running turns finish.</p>
+            <p className="text-xs text-pretty text-muted">Tools and data that Muse Code can use in your threads. New threads use a change right away, open ones once running turns finish.</p>
           </div>
         </header>
 
