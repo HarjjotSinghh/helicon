@@ -3410,7 +3410,9 @@ describe("MCP servers", () => {
       },
       ...extra,
     });
-    return { ...started, home, project, file, ran, closed, probe };
+    const register = (cwd: string) => (started.server as unknown as { store: { upsertProject(cwd: string): unknown } }).store.upsertProject(cwd);
+    register(project);
+    return { ...started, register, home, project, file, ran, closed, probe };
   }
 
   it("lists, adds, turns off and removes servers in Muse's own settings", async () => {
@@ -3431,14 +3433,18 @@ describe("MCP servers", () => {
   });
 
   it("answers what it cannot do with a reason", async () => {
-    const { base, home } = await withMuse();
+    const { base, home, project, register } = await withMuse();
     assert.equal((await send(base, "/api/mcp/servers", { server: { name: "", transport: "stdio", command: "x" } })).status, 400);
     assert.equal((await send(base, "/api/mcp/servers", {})).status, 400);
     assert.equal((await send(base, "/api/mcp/servers", { name: "gone", enabled: true }, "PATCH")).status, 404);
     assert.equal((await send(base, "/api/mcp/login", { name: "docs" })).status, 400);
     assert.equal((await fetch(`${base}/api/mcp/login/nope`)).status, 404);
     assert.equal((await fetch(`${base}/api/mcp/nope`)).status, 404);
+    register(join(home, "gone"));
     assert.equal((await fetch(`${base}/api/mcp/servers?cwd=${encodeURIComponent(join(home, "gone"))}`)).status, 409);
+    for (const cwd of [home, `${project}/`, join(project, "..") + "/./app"]) {
+      assert.equal((await send(base, "/api/mcp/servers", { cwd, name: "docs", enabled: false }, "PATCH")).status, 404, cwd);
+    }
     assert.equal((await fetch(`${base}/api/mcp/servers?account=nobody`)).status, 400);
   });
 

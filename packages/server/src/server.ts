@@ -3758,6 +3758,10 @@ export class HeliconServer {
   private async mcpApi(method: string, path: string, url: URL, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const body = method === "GET" ? {} : await this.readBody(req);
     const cwd = (method === "GET" ? url.searchParams.get("cwd") : str(body["cwd"])) ?? "";
+    if (cwd && !this.store.getProject(cwd)) {
+      // Only as the project is spelled in Helicon, which is also how the hosts to replace are found.
+      throw new HttpError(404, "Unknown project folder.");
+    }
     const accountId = (method === "GET" ? url.searchParams.get("account") : str(body["account"])) || null;
     const name = () => {
       const value = str(body["name"]);
