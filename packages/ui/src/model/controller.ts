@@ -688,7 +688,10 @@ export class HeliconController {
     const mode = thread?.fold.meta.approvalMode ?? null;
     if (thread && !thread.readOnly && mode !== "allowAll") {
       this.patchMeta(sessionId, { approvalMode: "allowAll" });
-      void this.pushThreadModes({ [sessionId]: "allowAll" }, { [sessionId]: mode }, "asking");
+      // A change that loads the thread to ask once more lands here too. Asking again from here would never end.
+      if (this.settingChanges.get(`${sessionId}:approvalMode`)?.shown !== "allowAll") {
+        void this.pushThreadModes({ [sessionId]: "allowAll" }, { [sessionId]: mode }, "asking");
+      }
     }
   }
 

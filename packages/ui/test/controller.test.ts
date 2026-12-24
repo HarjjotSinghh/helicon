@@ -1110,6 +1110,18 @@ describe("HeliconController", () => {
     stop();
   });
 
+  it("stops asking for full access when Muse keeps saying the thread is not open", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    client.settingErrors = Array.from({ length: 20 }, () => new HeliconError("not loaded", 409, "sessionNotLoaded"));
+    await controller.setYoloEnabled(true);
+    await flushMicrotasks(400);
+    assert.deepEqual(client.approvalModes.map(({ mode }) => mode), ["allowAll", "allowAll"]);
+    assert.ok(controller.store.get().toasts.some(({ title }) => title === "Could not change permissions for every thread"));
+    stop();
+  });
+
   it("does not bring back an older permission choice after YOLO was switched on", async () => {
     const client = new FakeClient();
     const { controller, stop } = await started(client);
