@@ -1,0 +1,343 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
+import { createServer } from "node:http";
+import { homedir } from "node:os";
+import { PassThrough } from "node:stream";
+import type { AddressInfo } from "node:net";
+import { McpService, loginAnswer, loginUrl, readStatuses, type McpDeps, type McpProbe } from "../src/mcpService.js";
+import { McpFileChanged, type McpPlace, type RunResult } from "../src/mcpPlace.js";
+
+const FAKE_KEY = "zq81Hd02Lm55Xc09Vb47Rt63";
+const ok = (stdout: string): RunResult => ({ stdout, stderr: "", exitCode: 0, missing: false });
+
+const gone = async (): Promise<string> => {
+  throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+};
+
+class LoginChild extends EventEmitter {
+  stdin = new PassThrough();
+  stdout = new PassThrough();
+  stderr = new PassThrough();
+  killed = false;
+  kill() {
+    this.killed = true;
+    setImmediate(() => this.emit("close", null));
+  }
+}
+
+/** A Muse whose settings are held in memory, listed the way `muse mcp list --json` does. */
+function fakeMuse(files: Record<string, string>, over: Partial<McpDeps> = {}) {
+  const ran: string[][] = [];
+  const changes: (string | null)[] = [];
+  const logins: LoginChild[] = [];
+  const state = { headless: false, loggedIn: [] as string[], beforeWrite: null as (() => void) | null, muse: null as RunResult | null };
+  const place: McpPlace = {
+    key: "local:",
+    label: "this computer",
+    direct: true,
+    muse: async (args) => {
+      ran.push(args);
+      if (args[1] !== "list") {
+        return ok("");
+      }
+      if (state.muse) {
+        return state.muse;
+      }
+      const list = Object.entries(files).flatMap(([file, text]) =>
+        Object.entries((JSON.parse(text) as { mcpServers?: Record<string, Record<string, unknown>> }).mcpServers ?? {}).map(([name, entry]) => ({
+          name,
+          enabled: entry["enabled"] !== false,
+          type: entry["url"] ? "streamable-http" : "stdio",
+          ...entry,
+          source: file === "user" ? "user" : file,
+          ...(entry["url"] ? { auth: state.loggedIn.includes(name) ? "logged-in" : "logged-out" } : {}),
+        })),
+      );
+      return ok(JSON.stringify({ servers: list }));
+    },
+    read: async (file) => files[file ?? "user"] ?? null,
+    write: async (file, previous, next) => {
+      state.beforeWrite?.();
+      if ((files[file ?? "user"] ?? null) !== previous) {
+        throw new McpFileChanged();
+      }
+      files[file ?? "user"] = next;
+    },
+    login: () => {
+      const child = new LoginChild();
+      logins.push(child);
+      return { child, headless: state.headless };
+    },
+  };
+  const service = new McpService({
+    place: async () => place,
+    probe: async () => {
+      throw new Error("no probe in this test");
+    },
+    changed: (_place, cwd) => changes.push(cwd),
+    agents: { home: "/nowhere", env: {}, read: gone },
+    pollMs: 1,
+    ...over,
+  });
+  const saved = (file = "user") => (JSON.parse(files[file]!) as { mcpServers: Record<string, any> }).mcpServers;
+  return { service, ran, changes, logins, state, saved, files };
+}
+
+const PROJECT_FILE = "/work/app/.mcp.json";
+const npx = { transport: "stdio", command: "npx" };
+const settings = (mcpServers: Record<string, unknown>) => JSON.stringify({ schema_version: 1, mcpServers });
+
+describe("changing Muse's MCP servers", () => {
+  it("adds, edits, turns off and removes one of the user's own servers", async () => {
+    const muse = fakeMuse({});
+    const added = await muse.service.add("", null, { ...npx, name: "docs", args: ["-y", "docs-mcp"], values: [{ name: "DOCS_KEY", value: FAKE_KEY }] }, null);
+    assert.deepEqual(added.servers.map((server) => server.name), ["docs"]);
+    assert.ok(!JSON.stringify(added).includes(FAKE_KEY));
+    await assert.rejects(muse.service.add("", null, { ...npx, name: "docs" }, null), /already a server called docs/);
+
+    await muse.service.update("", null, "docs", { ...npx, name: "library", args: ["-y", "docs-mcp@2"], values: [{ name: "DOCS_KEY", value: { keep: true } }] });
+    assert.deepEqual(Object.keys(muse.saved()), ["library"]);
+    assert.equal(muse.saved()["library"].env.DOCS_KEY, FAKE_KEY);
+
+    const off = await muse.service.setEnabled("", null, "library", false);
+    assert.equal(off.servers[0]!.enabled, false);
+    assert.equal((await muse.service.remove("", null, "library")).servers.length, 0);
+    assert.deepEqual(muse.changes, [null, null, null, null]);
+    await assert.rejects(muse.service.remove("", null, "library"), { status: 404 });
+  });
+
+  it("changes a project's server in the project's file and only tells that project", async () => {
+    const muse = fakeMuse({ user: settings({}), [PROJECT_FILE]: JSON.stringify({ mcpServers: { shared: { command: "run" } } }) });
+    await muse.service.setEnabled("/work/app", null, "shared", false);
+    assert.equal(muse.saved(PROJECT_FILE)["shared"].enabled, false);
+    assert.deepEqual(muse.changes, ["/work/app"]);
+    await assert.rejects(muse.service.update("/work/app", null, "shared", { ...npx, name: "shared" }), /\.mcp\.json/);
+  });
+
+  it("starts over when the file changed under it, and gives up when it keeps changing", async () => {
+    const muse = fakeMuse({ user: settings({ a: { command: "a" } }) });
+    let writes = 0;
+    muse.state.beforeWrite = () => {
+      if (++writes === 1) {
+        muse.files["user"] = settings({ a: { command: "a" }, theirs: { command: "t" } });
+      }
+    };
+    await muse.service.setEnabled("", null, "a", false);
+    assert.equal(muse.saved()["a"].enabled, false);
+    assert.ok(muse.saved()["theirs"]);
+    muse.state.beforeWrite = () => {
+      muse.files["user"] = settings({ a: { command: "a" }, [`other${++writes}`]: { command: "t" } });
+    };
+    await assert.rejects(muse.service.remove("", null, "a"), { status: 409 });
+  });
+
+  it("does not lose one of two changes made at once", async () => {
+    const muse = fakeMuse({ user: settings({}) });
+    await Promise.all(["a", "b", "c"].map((name) => muse.service.add("", null, { ...npx, name }, null)));
+    assert.deepEqual(Object.keys(muse.saved()).sort(), ["a", "b", "c"]);
+  });
+
+  it("copies the values it masked when adding another agent's server", async () => {
+    const config = JSON.stringify({ mcpServers: { search: { command: "npx", args: ["search", "--api-key", FAKE_KEY], env: { MODE: "fast" } } } });
+    const muse = fakeMuse({}, { agents: { home: "/h", env: {}, read: async (path: string) => (path.endsWith(".claude.json") ? config : gone()) } });
+    const { servers } = await muse.service.agentServers("", null);
+    assert.equal(servers.length, 1);
+    assert.ok(!JSON.stringify(servers).includes(FAKE_KEY));
+    const { agent, name, project } = servers[0]!;
+    await muse.service.add("", null, { ...npx, name: "search", args: ["search", "--api-key", { keep: 2 }] }, { agent, name, project });
+    assert.deepEqual(muse.saved()["search"].args, ["search", "--api-key", FAKE_KEY]);
+    await assert.rejects(muse.service.add("", null, { ...npx, name: "x" }, { agent, name: "gone", project }), { status: 404 });
+  });
+
+  it("explains a missing, an old and a misconfigured Muse", async () => {
+    const muse = fakeMuse({});
+    muse.state.muse = { stdout: "", stderr: "", exitCode: 127, missing: true };
+    await assert.rejects(muse.service.list("", null), { status: 503 });
+    muse.state.muse = { stdout: "", stderr: "error: unrecognized subcommand 'mcp'", exitCode: 2, missing: false };
+    await assert.rejects(muse.service.list("", null), /Update Muse Code/);
+    muse.state.muse = { stdout: "", stderr: `boom --token ${FAKE_KEY}`, exitCode: 1, missing: false };
+    await assert.rejects(muse.service.list("", null), (error: Error) => /could not list/.test(error.message) && !error.message.includes(FAKE_KEY));
+  });
+});
+
+const INVENTORY = {
+  servers: [
+    { name: "good", state: "connected" },
+    { name: "broken", state: "failed", error: `spawn failed: --api-key ${FAKE_KEY}` },
+    { name: "needs", state: "failed" },
+    { name: "needs-more", state: "failed" },
+  ],
+};
+const NOTICES = {
+  settled: true,
+  notices: [{ severity: "warning", text: "MCP server needs did not start: it requires an OAuth sign-in; run `muse mcp login needs` and restart." }],
+};
+
+describe("checking which servers start", () => {
+  it("tells ready, failed and signed-out servers apart", () => {
+    const { statuses, untrusted } = readStatuses(INVENTORY, NOTICES);
+    assert.equal(untrusted, false);
+    assert.equal(statuses["good"]!.state, "ready");
+    assert.equal(statuses["broken"]!.state, "failed");
+    assert.ok(!statuses["broken"]!.detail!.includes(FAKE_KEY));
+    assert.equal(statuses["needs"]!.state, "needs-login");
+    // A name that starts with another one is not that one.
+    assert.deepEqual(statuses["needs-more"], { state: "failed", detail: null });
+    const held = readStatuses(
+      { servers: [{ name: "a", state: "withheld" }] },
+      { notices: [{ text: "MCP startup withheld 1 servers: workspace is untrusted." }] },
+    );
+    assert.deepEqual(held, { untrusted: true, statuses: { a: { state: "withheld", detail: null } } });
+  });
+
+  function probing(cwds: { cwd: string; trusted: boolean }[], closed: { count: number }, fail = { on: false }) {
+    return async (cwd: string, _account: string | null, trusted: boolean): Promise<McpProbe> => {
+      cwds.push({ cwd, trusted });
+      if (fail.on) {
+        throw new Error("Muse went away");
+      }
+      let polls = 0;
+      const answer = async (method: string, params?: Record<string, unknown>) => {
+        if (method === "session/start") {
+          assert.equal(params?.["workspaceRoot"], `/seen${cwd}`);
+          return { session: { sessionId: "s1" } };
+        }
+        return method === "mcpServer/readStartupNotices" ? { ...NOTICES, settled: ++polls > 2 } : INVENTORY;
+      };
+      return {
+        connection: { command: answer, request: answer, onNotification: () => () => undefined } as never,
+        workspaceRoot: `/seen${cwd}`,
+        close: async () => {
+          closed.count += 1;
+        },
+      };
+    };
+  }
+
+  it("shares one check, closes its host, and keeps the last result when a later check fails", async () => {
+    const cwds: { cwd: string; trusted: boolean }[] = [];
+    const closed = { count: 0 };
+    const fail = { on: false };
+    const muse = fakeMuse({ user: settings({ good: { command: "g" } }) }, { probe: probing(cwds, closed, fail) });
+    const [one, two] = await Promise.all([muse.service.check("/work/app", null), muse.service.check("/work/app", null)]);
+    assert.equal(one, two);
+    assert.deepEqual(cwds, [{ cwd: "/work/app", trusted: false }]);
+    assert.equal(closed.count, 1);
+    assert.equal((await muse.service.list("/work/app", null)).check?.statuses["good"]?.state, "ready");
+    assert.equal((await muse.service.list("/work/other", null)).check, null);
+
+    fail.on = true;
+    const failed = await muse.service.check("/work/app", null);
+    assert.match(failed.error!, /went away/);
+    assert.equal(failed.statuses["good"]!.state, "ready");
+
+    const changed = await muse.service.setEnabled("/work/app", null, "good", false);
+    assert.equal(changed.check!.statuses["good"], undefined);
+  });
+
+  it("uses an empty folder of its own without a project, and removes it", async () => {
+    const cwds: { cwd: string; trusted: boolean }[] = [];
+    const muse = fakeMuse({}, { probe: probing(cwds, { count: 0 }) });
+    assert.equal((await muse.service.check("", null)).error, null);
+    assert.equal(cwds[0]!.trusted, true);
+    assert.notEqual(cwds[0]!.cwd, homedir());
+    assert.equal(existsSync(cwds[0]!.cwd), false);
+  });
+});
+
+const tick = () => new Promise((done) => setTimeout(done, 5));
+
+describe("signing in to a server", () => {
+  const authorize = (redirect: string) => `https://auth.example.com/authorize?client_id=x&redirect_uri=${encodeURIComponent(redirect)}&state=1`;
+  const remote = settings({ remote: { url: "https://mcp.example.com/mcp" }, local: { command: "x" } });
+
+  it("finds the address only once its whole line is there", () => {
+    const url = authorize("http://127.0.0.1:5000/oauth/callback/a");
+    const printed = `See https://docs.example.com for help.\nOpen this page to authorize MCP server \`remote\`: ${url}`;
+    assert.equal(loginUrl(printed), null);
+    assert.equal(loginUrl(`${printed}\nWaiting`), url);
+  });
+
+  it("only takes the address this sign-in ends on", () => {
+    const url = authorize("http://127.0.0.1:5000/oauth/callback/a");
+    assert.ok(loginAnswer(url, " http://127.0.0.1:5000/oauth/callback/a?code=1&state=1\n"));
+    for (const wrong of [
+      "http://127.0.0.1:5001/oauth/callback/a?code=1",
+      "http://127.0.0.1:5000/other?code=1",
+      "http://127.0.0.1:5000/oauth/callback/a",
+      "http://user@127.0.0.1:5000/oauth/callback/a?code=1",
+      "https://auth.example.com/?code=1",
+      "code",
+    ]) {
+      assert.equal(loginAnswer(url, wrong), null, wrong);
+    }
+    // Even an authorize page that names another machine cannot make Helicon fetch from it.
+    assert.equal(loginAnswer(authorize("http://10.0.0.1/cb"), "http://10.0.0.1/cb?code=1"), null);
+  });
+
+  it("follows a sign-in from its address to the end", async () => {
+    const muse = fakeMuse({ user: remote });
+    const starting = muse.service.login("", null, "remote");
+    await tick();
+    const child = muse.logins[0]!;
+    child.stdout.write(`Open: ${authorize("http://127.0.0.1:1/cb")}\nWaiting for authorization\n`);
+    const view = await starting;
+    assert.deepEqual([view.state, view.paste], ["waiting", false]);
+    child.emit("close", 0);
+    assert.equal(muse.service.loginStatus(view.id).state, "done");
+    assert.deepEqual(muse.changes, [null]);
+    await assert.rejects(muse.service.login("", null, "local"), { status: 400 });
+    assert.throws(() => muse.service.loginStatus("nope"), { status: 404 });
+  });
+
+  it("hands a pasted address to Muse: over stdin on another machine, by request on this one", async () => {
+    const muse = fakeMuse({ user: remote });
+    muse.state.headless = true;
+    let starting = muse.service.login("", null, "remote");
+    await tick();
+    muse.logins[0]!.stdout.write(`${authorize("http://127.0.0.1:1/cb")}\n`);
+    let view = await starting;
+    assert.equal(view.paste, true);
+    await assert.rejects(muse.service.finishLogin(view.id, "https://elsewhere.example.com/?code=1"), { status: 400 });
+    await muse.service.finishLogin(view.id, "http://127.0.0.1:1/cb?code=1");
+    assert.equal(String(muse.logins[0]!.stdin.read()), "http://127.0.0.1:1/cb?code=1\n");
+
+    const asked: string[] = [];
+    const listener = createServer((req, res) => {
+      asked.push(req.url!);
+      res.end("ok");
+    });
+    await new Promise<void>((done) => listener.listen(0, "127.0.0.1", done));
+    const origin = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`;
+    muse.state.headless = false;
+    starting = muse.service.login("", null, "remote");
+    await tick();
+    assert.equal(muse.logins[0]!.killed, true, "a second sign-in replaces the first");
+    muse.logins[1]!.stdout.write(`${authorize(`${origin}/cb`)}\n`);
+    view = await starting;
+    await muse.service.finishLogin(view.id, `${origin}/cb?code=2`);
+    assert.deepEqual(asked, ["/cb?code=2"]);
+    listener.close();
+    await muse.service.close();
+    assert.equal(muse.logins[1]!.killed, true);
+  });
+
+  it("reports why a sign-in could not start or finish", async () => {
+    const muse = fakeMuse({ user: remote }, { loginTimeoutMs: 10 });
+    const starting = muse.service.login("", null, "remote");
+    await tick();
+    muse.logins[0]!.stderr.write("error: no authorization server found\n");
+    await tick();
+    muse.logins[0]!.emit("close", 1);
+    await assert.rejects(starting, /no authorization server found/);
+
+    const second = muse.service.login("", null, "remote");
+    await tick();
+    muse.logins[1]!.stdout.write(`${authorize("http://127.0.0.1:1/cb")}\n`);
+    const { id } = await second;
+    await new Promise((done) => setTimeout(done, 40));
+    assert.deepEqual([muse.service.loginStatus(id).state, muse.logins[1]!.killed], ["failed", true]);
+  });
+});

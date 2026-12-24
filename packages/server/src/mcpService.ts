@@ -1,0 +1,549 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SessionManager, type CommandConnection } from "@helicon/daemon";
+import {
+  McpInputError,
+  maskText,
+  mcpListError,
+  parseMcpInput,
+  parseMcpList,
+  readServerEntry,
+  serverEntry,
+  withServerEnabled,
+  withServerEntry,
+  type McpRow,
+  type McpServer,
+} from "./mcp.js";
+import { readAgentMcpServers, type AgentMcpContext, type AgentMcpServer } from "./agentMcp.js";
+import { McpFileChanged, type McpLoginChild, type McpPlace, type RunResult } from "./mcpPlace.js";
+import { stripAnsiCodes } from "./ssh.js";
+
+/** A failure the page can show as it is. */
+export class McpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export type McpState = "ready" | "failed" | "needs-login" | "withheld";
+
+export interface McpStatus {
+  state: McpState;
+  detail: string | null;
+}
+
+/** What starting every server once found out. */
+export interface McpCheck {
+  at: number;
+  /** Muse holds servers back in a folder nobody told it to trust. */
+  untrusted: boolean;
+  /** Set when the check itself could not run; the statuses are then the last known ones. */
+  error: string | null;
+  statuses: Record<string, McpStatus>;
+}
+
+export interface McpListing {
+  servers: McpServer[];
+  /** Where this Muse runs, for people. */
+  where: string;
+  /** Whether other agents' servers can be offered here. */
+  agents: boolean;
+  check: McpCheck | null;
+}
+
+export interface McpLoginView {
+  id: string;
+  name: string;
+  state: "waiting" | "done" | "failed";
+  url: string;
+  /** The sign-in only finishes once the address the browser ends on is pasted back. */
+  paste: boolean;
+  message: string | null;
+}
+
+interface Login extends McpLoginView {
+  place: McpPlace;
+  cwd: string;
+  child: McpLoginChild;
+  output: string;
+  timer: NodeJS.Timeout | null;
+}
+
+/** A Muse host started only to see which servers come up. */
+export interface McpProbe {
+  connection: CommandConnection;
+  /** The folder as that Muse sees it. */
+  workspaceRoot: string;
+  close(): Promise<void>;
+}
+
+export interface McpDeps {
+  place(cwd: string, accountId: string | null): Promise<McpPlace>;
+  /** Starts a host for a check. `trusted` marks the empty folder made for it, in which there is nothing to distrust. */
+  probe(cwd: string, accountId: string | null, trusted: boolean): Promise<McpProbe>;
+  /** Settings changed. `cwd` is set when only that project's threads are affected. */
+  changed(place: McpPlace, cwd: string | null): void;
+  agents: AgentMcpContext;
+  pollMs?: number;
+  checkTimeoutMs?: number;
+  loginTimeoutMs?: number;
+}
+
+const CHECK_POLL_MS = 300;
+const CHECK_TIMEOUT_MS = 45_000;
+const LOGIN_URL_TIMEOUT_MS = 30_000;
+const LOGIN_TIMEOUT_MS = 10 * 60_000;
+/** Finished sign-ins kept so the page can still read how they ended. */
+const LOGINS_KEPT = 20;
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+function rows(value: unknown, key: string): Record<string, unknown>[] {
+  const list = asRecord(value)?.[key];
+  return Array.isArray(list) ? list.map(asRecord).filter((entry) => entry !== null) : [];
+}
+
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Each server's status, from the host's inventory and the notices it wrote while starting. */
+export function readStatuses(inventory: unknown, notices: unknown): Pick<McpCheck, "untrusted" | "statuses"> {
+  const said = rows(notices, "notices").flatMap((notice) => (typeof notice["text"] === "string" ? [notice["text"]] : []));
+  const statuses: Record<string, McpStatus> = {};
+  for (const row of rows(inventory, "servers")) {
+    const name = row["name"];
+    if (typeof name !== "string") {
+      continue;
+    }
+    const about = said.filter((text) => new RegExp(`(^|[^\\w.-])${escaped(name)}($|[^\\w.-]|\\.(\\s|$))`).test(text));
+    let status: McpStatus;
+    if (row["state"] === "connected") {
+      status = { state: "ready", detail: null };
+    } else if (row["state"] === "withheld") {
+      status = { state: "withheld", detail: null };
+    } else if (about.some((text) => /requires an? (?:OAuth )?sign-?in|muse mcp login/i.test(text))) {
+      status = { state: "needs-login", detail: null };
+    } else {
+      const reason = typeof row["error"] === "string" && row["error"] ? row["error"] : (about[0] ?? null);
+      status = { state: "failed", detail: reason === null ? null : maskText(reason) };
+    }
+    Object.defineProperty(statuses, name, { value: status, enumerable: true, configurable: true, writable: true });
+  }
+  return {
+    untrusted: Object.values(statuses).some((status) => status.state === "withheld") && said.some((text) => /untrusted/i.test(text)),
+    statuses,
+  };
+}
+
+/** The sign-in address in what `muse mcp login` printed so far, once its line is complete. */
+export function loginUrl(output: string): string | null {
+  const urls = [...stripAnsiCodes(output).matchAll(/(https?:\/\/\S+)\s/g)].map((match) => match[1]!);
+  return urls.find((url) => URL.canParse(url) && new URL(url).searchParams.has("redirect_uri")) ?? null;
+}
+
+/** The address a sign-in ends on, if that is what was pasted. Anything else must not be fetched or passed on. */
+export function loginAnswer(authorizeUrl: string, pasted: string): URL | null {
+  const expected = new URL(authorizeUrl).searchParams.get("redirect_uri");
+  const text = pasted.trim();
+  if (!expected || !URL.canParse(expected) || !URL.canParse(text)) {
+    return null;
+  }
+  const wanted = new URL(expected);
+  const given = new URL(text);
+  const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(given.hostname) && given.protocol === "http:";
+  const same = given.origin === wanted.origin && given.pathname === wanted.pathname && !given.username && !given.password;
+  return loopback && same && (given.searchParams.has("code") || given.searchParams.has("error")) ? given : null;
+}
+
+function lastLine(output: string): string | null {
+  const lines = stripAnsiCodes(output)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return lines.length ? maskText(lines[lines.length - 1]!) : null;
+}
+
+export class McpService {
+  private readonly checks = new Map<string, McpCheck>();
+  private readonly checking = new Map<string, Promise<McpCheck>>();
+  private readonly probes = new Set<McpProbe>();
+  private readonly logins = new Map<string, Login>();
+  /** Writes to one Muse's settings wait for each other. */
+  private readonly writes = new Map<string, Promise<unknown>>();
+  private closed = false;
+
+  constructor(private readonly deps: McpDeps) {}
+
+  async list(cwd: string, accountId: string | null): Promise<McpListing> {
+    const place = await this.deps.place(cwd, accountId);
+    return this.listAt(place, cwd);
+  }
+
+  private async listAt(place: McpPlace, cwd: string): Promise<McpListing> {
+    const servers = await this.rows(place, cwd);
+    return {
+      servers: servers.map(({ file: _file, ...server }) => server),
+      where: place.label,
+      agents: place.direct,
+      check: this.checks.get(checkKey(place, cwd)) ?? null,
+    };
+  }
+
+  private async rows(place: McpPlace, cwd: string): Promise<McpRow[]> {
+    const result = await place.muse(["mcp", "list", ...(cwd ? [] : ["--user"]), "--json"]);
+    const servers = parseMcpList(result.stdout);
+    if (servers) {
+      return servers;
+    }
+    if (result.missing || result.exitCode === 127) {
+      throw new McpError(503, "Could not run Muse Code to list its MCP servers. Check that `muse` runs in a terminal.");
+    }
+    const reason = mcpListError(result.stdout);
+    if (reason) {
+      throw new McpError(422, reason);
+    }
+    // Exit 2 is Muse refusing its arguments: a version from before `muse mcp`.
+    throw new McpError(502, result.exitCode === 2 ? "This version of Muse Code cannot list MCP servers. Update Muse Code and try again." : failure(result, "Muse Code could not list its MCP servers."));
+  }
+
+  private async row(place: McpPlace, cwd: string, name: string): Promise<McpRow> {
+    const row = (await this.rows(place, cwd)).find((server) => server.name === name);
+    if (!row) {
+      throw new McpError(404, `Muse Code no longer has a server called ${name}.`);
+    }
+    return row;
+  }
+
+  /** Changes a settings file, once more from the start if something else wrote to it in between. */
+  private async edit(place: McpPlace, file: string | null, change: (text: string | null) => string): Promise<void> {
+    const before = this.writes.get(place.key) ?? Promise.resolve();
+    const work = before.then(async () => {
+      for (let attempt = 0; ; attempt++) {
+        const text = await place.read(file);
+        const next = change(text);
+        if (next === text) {
+          return;
+        }
+        try {
+          await place.write(file, text, next);
+          return;
+        } catch (error) {
+          if (!(error instanceof McpFileChanged)) {
+            throw error;
+          }
+          if (attempt === 1) {
+            throw new McpError(409, "Something else is changing the settings file. Try again in a moment.");
+          }
+        }
+      }
+    });
+    this.writes.set(place.key, work.catch(() => undefined));
+    await work;
+  }
+
+  private async changed(place: McpPlace, cwd: string, row: Pick<McpRow, "source">, names: string[]): Promise<McpListing> {
+    this.forget(place, names);
+    this.deps.changed(place, row.source === "project" ? cwd : null);
+    return this.listAt(place, cwd);
+  }
+
+  /** What was known about these servers no longer holds, in any project that shares them. */
+  private forget(place: McpPlace, names: string[]): void {
+    for (const [key, check] of this.checks) {
+      if (key.startsWith(`${place.key}\n`)) {
+        const statuses = { ...check.statuses };
+        for (const name of names) {
+          delete statuses[name];
+        }
+        this.checks.set(key, { ...check, statuses });
+      }
+    }
+  }
+
+  /** Adds a server to the user's own settings. `from` copies what was masked from another agent's config. */
+  async add(cwd: string, accountId: string | null, body: Record<string, unknown>, from: Record<string, unknown> | null): Promise<McpListing> {
+    const place = await this.deps.place(cwd, accountId);
+    const input = parseMcpInput(body);
+    const previous = from ? await this.agentEntry(place, from) : null;
+    await this.edit(place, null, (text) => {
+      if (readServerEntry(text, input.name)) {
+        throw new McpInputError(`There is already a server called ${input.name}.`);
+      }
+      return withServerEntry(text, input.name, serverEntry(input, previous), "user");
+    });
+    return this.changed(place, cwd, { source: "user" }, [input.name]);
+  }
+
+  private async agentEntry(place: McpPlace, from: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const { servers } = place.direct ? await readAgentMcpServers(this.deps.agents) : { servers: [] };
+    const found = servers.find(
+      (server) => server.agent === from["agent"] && server.name === from["name"] && server.project === (from["project"] ?? null),
+    );
+    if (!found) {
+      throw new McpError(404, "That server is no longer in the other agent's settings.");
+    }
+    return { args: found.rawArgs, url: found.rawUrl };
+  }
+
+  /** Replaces one of the user's own servers, keeping values the page was not shown. */
+  async update(cwd: string, accountId: string | null, name: string, body: Record<string, unknown>): Promise<McpListing> {
+    const place = await this.deps.place(cwd, accountId);
+    const input = parseMcpInput(body);
+    const row = await this.row(place, cwd, name);
+    if (row.source !== "user") {
+      throw new McpError(400, `${name} comes from this project's .mcp.json. Edit it there.`);
+    }
+    await this.edit(place, null, (text) => {
+      const previous = readServerEntry(text, name);
+      if (!previous) {
+        throw new McpError(404, `Muse Code no longer has a server called ${name}.`);
+      }
+      if (input.name !== name && readServerEntry(text, input.name)) {
+        throw new McpInputError(`There is already a server called ${input.name}.`);
+      }
+      const rest = input.name === name ? text : withServerEntry(text, name, null, "user");
+      return withServerEntry(rest, input.name, serverEntry(input, previous), "user");
+    });
+    return this.changed(place, cwd, row, [name, input.name]);
+  }
+
+  async setEnabled(cwd: string, accountId: string | null, name: string, enabled: boolean): Promise<McpListing> {
+    const place = await this.deps.place(cwd, accountId);
+    const row = await this.row(place, cwd, name);
+    await this.edit(place, row.file, (text) => {
+      const next = withServerEnabled(text, name, enabled, row.source);
+      if (next === null) {
+        throw new McpError(409, `${name} is not in the settings file Muse Code names for it, so Helicon left it as it is.`);
+      }
+      return next;
+    });
+    return this.changed(place, cwd, row, [name]);
+  }
+
+  async remove(cwd: string, accountId: string | null, name: string): Promise<McpListing> {
+    const place = await this.deps.place(cwd, accountId);
+    const row = await this.row(place, cwd, name);
+    if (row.auth === "logged-in" && !name.startsWith("-")) {
+      // The stored sign-in goes with the server. One that will not go is no reason to keep the server.
+      await place.muse(["mcp", "logout", name]);
+    }
+    await this.edit(place, row.file, (text) => (readServerEntry(text, name) ? withServerEntry(text, name, null, row.source) : (text ?? "")));
+    return this.changed(place, cwd, row, [name]);
+  }
+
+  async logout(cwd: string, accountId: string | null, name: string): Promise<McpListing> {
+    const place = await this.deps.place(cwd, accountId);
+    const row = await this.row(place, cwd, name);
+    const result = await place.muse(["mcp", "logout", ...commandName(name)]);
+    if (result.exitCode !== 0) {
+      throw new McpError(502, failure(result, `Muse Code could not sign out of ${name}.`));
+    }
+    return this.changed(place, cwd, row, [name]);
+  }
+
+  async agentServers(cwd: string, accountId: string | null): Promise<{ servers: AgentMcpServer[]; failed: string[] }> {
+    if (!(await this.deps.place(cwd, accountId)).direct) {
+      return { servers: [], failed: [] };
+    }
+    const { servers, failed } = await readAgentMcpServers(this.deps.agents);
+    return { servers: servers.map(({ rawArgs: _args, rawUrl: _url, ...server }) => server), failed };
+  }
+
+  /** Starts every enabled server once to see which come up. One check runs at a time for each place and project. */
+  async check(cwd: string, accountId: string | null): Promise<McpCheck> {
+    const place = await this.deps.place(cwd, accountId);
+    const key = checkKey(place, cwd);
+    const running = this.checking.get(key);
+    if (running) {
+      return running;
+    }
+    const work = this.runCheck(cwd, accountId)
+      .catch((error: unknown): McpCheck => {
+        const message = maskText(error instanceof Error ? error.message : String(error));
+        return { at: Date.now(), untrusted: false, statuses: {}, ...this.checks.get(key), error: message };
+      })
+      .then((check) => {
+        this.checks.set(key, check);
+        return check;
+      })
+      .finally(() => this.checking.delete(key));
+    this.checking.set(key, work);
+    return work;
+  }
+
+  private async runCheck(cwd: string, accountId: string | null): Promise<McpCheck> {
+    // Without a project there is no folder to look in, and an empty one brings no `.mcp.json` of its own.
+    const empty = cwd ? null : await mkdtemp(join(tmpdir(), "helicon-mcp-"));
+    let probe: McpProbe | null = null;
+    try {
+      probe = await this.deps.probe(cwd || empty!, accountId, empty !== null);
+      this.probes.add(probe);
+      const { connection } = probe;
+      const ask = (method: string, params: Record<string, unknown>) =>
+        connection.request ? connection.request(method, params) : connection.command(method, params);
+      const sessionId = await new SessionManager(connection)
+        .startSession({ workspaceRoot: probe.workspaceRoot })
+        .then((started) => started.sessionId);
+      const deadline = Date.now() + (this.deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS);
+      let notices: unknown;
+      for (;;) {
+        notices = await ask("mcpServer/readStartupNotices", { sessionId });
+        if (asRecord(notices)?.["settled"] === true || Date.now() > deadline || this.closed) {
+          break;
+        }
+        await new Promise((done) => setTimeout(done, this.deps.pollMs ?? CHECK_POLL_MS));
+      }
+      const inventory = await ask("mcpServer/readInventory", { sessionId });
+      return { at: Date.now(), error: null, ...readStatuses(inventory, notices) };
+    } finally {
+      if (probe) {
+        this.probes.delete(probe);
+        await probe.close().catch(() => undefined);
+      }
+      if (empty) {
+        await rm(empty, { recursive: true, force: true }).catch(() => undefined);
+      }
+    }
+  }
+
+  /** Starts signing in to a server and resolves once Muse has printed the address to open. */
+  async login(cwd: string, accountId: string | null, name: string): Promise<McpLoginView> {
+    const place = await this.deps.place(cwd, accountId);
+    const row = await this.row(place, cwd, name);
+    if (row.transport !== "http") {
+      throw new McpError(400, `${name} runs as a command, so there is nothing to sign in to.`);
+    }
+    commandName(name);
+    for (const other of this.logins.values()) {
+      if (other.state === "waiting" && other.name === name && other.place.key === place.key) {
+        this.cancelLogin(other.id);
+      }
+    }
+    const { child, headless } = place.login(name);
+    const login: Login = { id: randomUUID(), name, state: "waiting", url: "", paste: headless, message: null, place, cwd, child, output: "", timer: null };
+    this.logins.set(login.id, login);
+    for (const id of [...this.logins.keys()].slice(0, -LOGINS_KEPT)) {
+      this.cancelLogin(id);
+      this.logins.delete(id);
+    }
+    return new Promise((resolvePromise, reject) => {
+      const settle = (state: "done" | "failed", message: string | null) => {
+        if (login.state !== "waiting") {
+          return;
+        }
+        login.state = state;
+        login.message = message;
+        clearTimeout(login.timer ?? undefined);
+        if (state === "done") {
+          this.forget(place, [name]);
+          this.deps.changed(place, row.source === "project" ? cwd : null);
+        }
+        if (login.url || state === "done") {
+          resolvePromise(view(login));
+        } else {
+          this.logins.delete(login.id);
+          reject(new McpError(502, message ?? `Muse Code could not start signing in to ${name}.`));
+        }
+      };
+      const expire = (after: number, message: string) => {
+        clearTimeout(login.timer ?? undefined);
+        login.timer = setTimeout(() => {
+          settle("failed", message);
+          child.kill();
+        }, after);
+        login.timer.unref?.();
+      };
+      expire(LOGIN_URL_TIMEOUT_MS, "Muse Code did not give a sign-in address in time.");
+      const onData = (chunk: unknown) => {
+        login.output = `${login.output}${String(chunk)}`.slice(-16_384);
+        const url = login.url ? null : loginUrl(login.output);
+        if (url && login.state === "waiting") {
+          login.url = url;
+          expire(this.deps.loginTimeoutMs ?? LOGIN_TIMEOUT_MS, "The sign-in was not finished in time.");
+          resolvePromise(view(login));
+        }
+      };
+      child.stdout.on("data", onData);
+      child.stderr.on("data", onData);
+      child.stdin.on("error", () => undefined);
+      child.on("error", (error) => settle("failed", error instanceof Error ? error.message : String(error)));
+      child.on("close", (code) => settle(code === 0 ? "done" : "failed", code === 0 ? null : lastLine(login.output)));
+    });
+  }
+
+  loginStatus(id: string): McpLoginView {
+    const login = this.logins.get(id);
+    if (!login) {
+      throw new McpError(404, "That sign-in is no longer running. Start it again.");
+    }
+    return view(login);
+  }
+
+  /** Finishes a sign-in with the address the browser ended on, for a browser that could not reach Muse itself. */
+  async finishLogin(id: string, pasted: string): Promise<McpLoginView> {
+    const login = this.logins.get(id);
+    if (!login || login.state !== "waiting") {
+      return this.loginStatus(id);
+    }
+    const answer = loginAnswer(login.url, pasted);
+    if (!answer) {
+      throw new McpError(400, "That is not the address the sign-in ends on. Copy the whole address from the browser's address bar.");
+    }
+    if (login.paste) {
+      login.child.stdin.write(`${answer.href}\n`);
+    } else {
+      // Muse is listening on this computer for exactly this request.
+      await fetch(answer, { redirect: "manual", signal: AbortSignal.timeout(10_000) }).catch(() => {
+        throw new McpError(502, "Muse Code stopped waiting for this sign-in. Start it again.");
+      });
+    }
+    return view(login);
+  }
+
+  cancelLogin(id: string): void {
+    const login = this.logins.get(id);
+    if (login?.state === "waiting") {
+      login.state = "failed";
+      login.message = "The sign-in was cancelled.";
+      clearTimeout(login.timer ?? undefined);
+      login.child.kill();
+    }
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    for (const id of this.logins.keys()) {
+      this.cancelLogin(id);
+    }
+    await Promise.all([...this.probes].map((probe) => probe.close().catch(() => undefined)));
+    await Promise.all([...this.checking.values()].map((check) => check.catch(() => undefined)));
+  }
+}
+
+function view(login: Login): McpLoginView {
+  const { id, name, state, url, paste, message } = login;
+  return { id, name, state, url, paste, message };
+}
+
+function checkKey(place: McpPlace, cwd: string): string {
+  return `${place.key}\n${cwd}`;
+}
+
+/** A name for Muse's command line, where one that starts with a dash would be read as an option. */
+function commandName(name: string): [string] {
+  if (name.startsWith("-")) {
+    throw new McpError(400, `Muse Code's command line cannot take a server called ${name}. Rename it first.`);
+  }
+  return [name];
+}
+
+function failure(result: RunResult, fallback: string): string {
+  const said = lastLine(result.stderr);
+  return said ? `${fallback.replace(/\.$/, "")}: ${said}` : fallback;
+}

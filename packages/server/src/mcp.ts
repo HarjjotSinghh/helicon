@@ -137,6 +137,14 @@ export function maskArgs(args: string[]): McpArg[] {
   });
 }
 
+/** Something Muse wrote about a server, with any key in it masked. */
+export function maskText(text: string): string {
+  return text.replace(/[^\s"'`<>()]+/g, (word) => {
+    const [, body = "", end = ""] = /^(.*?)([.,;:!?]*)$/s.exec(word) ?? [];
+    return `${maskArgs([body])[0]!.text}${end}`;
+  });
+}
+
 /** The servers in `muse mcp list --json`, or null when the output is not that. */
 export function parseMcpList(stdout: string): McpRow[] | null {
   const start = stdout.indexOf("{");
