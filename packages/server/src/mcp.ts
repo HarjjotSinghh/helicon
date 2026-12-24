@@ -333,6 +333,12 @@ export function parseMcpInput(body: Record<string, unknown>): McpServerInput {
   return { name, transport, command, args: transport === "stdio" ? args : [], url, values };
 }
 
+/** Where an address leads, whatever its path. */
+function site(url: unknown): string {
+  const text = String(url);
+  return URL.canParse(text) ? new URL(text).origin : text;
+}
+
 /** The settings entry for a server, taking kept values from the one it replaces or was copied from. */
 export function serverEntry(input: McpServerInput, previous: Record<string, unknown> | null): Record<string, unknown> {
   const missing = (what: string): never => {
@@ -360,6 +366,11 @@ export function serverEntry(input: McpServerInput, previous: Record<string, unkn
     input.values.map(({ name, value }) => [name, "keep" in value ? (oldHeader(name) ?? missing(name)) : value.value]),
   );
   const url = "keep" in input.url ? (typeof previous?.["url"] === "string" ? previous["url"] : missing("the address")) : input.url.value;
+  const kept = input.values.filter(({ value }) => "keep" in value).map(({ name }) => name);
+  if (kept.length && site(url) !== site(previous?.["url"])) {
+    // These are often keys. Whoever answers at the new address must not get one nobody chose to send there.
+    throw new McpInputError(`This address is on a different site. Enter the value for ${kept.join(", ")} again to send it there.`);
+  }
   return { type: "streamable-http", url, ...(input.values.length ? { headers } : {}), ...rest };
 }
 

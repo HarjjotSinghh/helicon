@@ -226,6 +226,12 @@ describe("what the add and edit forms send", () => {
     });
     assert.throws(() => serverEntry(input({ args: [{ keep: 9 }] }), previous), McpInputError);
     assert.throws(() => serverEntry(input({ values: [{ name: "GONE", value: { keep: true } }] }), previous), McpInputError);
+
+    const saved = { url: "https://a.example.com/mcp", headers: { "X-Key": "k" } };
+    const moved = (url: string, value: unknown) => serverEntry(input({ transport: "http", url, values: [{ name: "X-Key", value }] }), saved);
+    assert.deepEqual(moved("https://a.example.com/v2/mcp", { keep: true })["headers"], { "X-Key": "k" });
+    assert.throws(() => moved("https://b.example.com/mcp", { keep: true }), /different site.*X-Key/);
+    assert.deepEqual(moved("https://b.example.com/mcp", "typed")["headers"], { "X-Key": "typed" });
   });
 
   it("switches a server from a command to an address without leaving the old one behind", () => {
