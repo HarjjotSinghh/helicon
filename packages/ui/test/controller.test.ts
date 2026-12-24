@@ -333,6 +333,41 @@ class FakeClient implements HeliconClient {
     this.loginAccountCalls.push(id);
     return this.loginAccountResult;
   }
+  private readonly noServers = { servers: [], where: "this computer", agents: true, check: null };
+  async listMcpServers() {
+    return this.noServers;
+  }
+  async addMcpServer() {
+    return this.noServers;
+  }
+  async updateMcpServer() {
+    return this.noServers;
+  }
+  async setMcpServerEnabled() {
+    return this.noServers;
+  }
+  async removeMcpServer() {
+    return this.noServers;
+  }
+  async logoutMcpServer() {
+    return this.noServers;
+  }
+  async checkMcpServers() {
+    return { at: 0, untrusted: false, error: null, statuses: {} };
+  }
+  async listAgentMcpServers() {
+    return { servers: [], failed: [] };
+  }
+  async startMcpLogin(): Promise<never> {
+    throw new Error("no MCP servers here");
+  }
+  async mcpLogin(): Promise<never> {
+    throw new Error("no MCP servers here");
+  }
+  async finishMcpLogin(): Promise<never> {
+    throw new Error("no MCP servers here");
+  }
+  async cancelMcpLogin() {}
   writes: { path: string; content: string; baseMtimeMs: number | null }[] = [];
   writeError: Error | null = null;
   async listFiles(_cwd: string, path: string) {

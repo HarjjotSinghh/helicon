@@ -1,4 +1,5 @@
 import type {
+  AgentMcpServer,
   ApprovalMode,
   EnvironmentStatus,
   FeedSettings,
@@ -8,6 +9,11 @@ import type {
   GoalAction,
   HeliconEvent,
   IfBusy,
+  McpCheck,
+  McpListing,
+  McpLogin,
+  McpScope,
+  McpServerInput,
   ModelOption,
   OutgoingAttachment,
   OutputRange,
@@ -126,6 +132,23 @@ export interface HeliconClient {
   accountsHealth(): Promise<{ metaApiKeyInherited: boolean }>;
   /** Starts a device-code sign-in for an account; a WSL runtime returns a fallback instead of a link. */
   loginAccount(id: string): Promise<{ url: string; code: string | null } | { fallback: string }>;
+  /** Muse Code's MCP servers. Changes answer with the list as it stands afterwards. */
+  listMcpServers(scope: McpScope): Promise<McpListing>;
+  /** `from` names the other agent's server this one is copied from, whose hidden values are kept. */
+  addMcpServer(scope: McpScope, server: McpServerInput, from?: Pick<AgentMcpServer, "agent" | "name" | "project">): Promise<McpListing>;
+  updateMcpServer(scope: McpScope, name: string, server: McpServerInput): Promise<McpListing>;
+  setMcpServerEnabled(scope: McpScope, name: string, enabled: boolean): Promise<McpListing>;
+  removeMcpServer(scope: McpScope, name: string): Promise<McpListing>;
+  /** Starts every enabled server once to see which come up, which can take most of a minute. */
+  checkMcpServers(scope: McpScope): Promise<McpCheck>;
+  /** Servers in other coding agents' settings. `failed` names the files that could not be read. */
+  listAgentMcpServers(scope: McpScope): Promise<{ servers: AgentMcpServer[]; failed: string[] }>;
+  startMcpLogin(scope: McpScope, name: string): Promise<McpLogin>;
+  mcpLogin(id: string): Promise<McpLogin>;
+  /** Finishes a sign-in with the address the browser ended on. */
+  finishMcpLogin(id: string, url: string): Promise<McpLogin>;
+  cancelMcpLogin(id: string): Promise<void>;
+  logoutMcpServer(scope: McpScope, name: string): Promise<McpListing>;
   getYoloSettings(): Promise<YoloSettings>;
   setYoloSettings(patch: { enabled?: boolean }): Promise<YoloSettings>;
   getFeedSettings(): Promise<FeedSettings>;

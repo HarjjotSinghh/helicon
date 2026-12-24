@@ -597,3 +597,98 @@ export type HeliconEvent =
   | { type: "plan-usage"; usage: PlanUsage; accountId: string | null }
   | { type: "host"; key: string; state: string; message: string }
   | { type: "connection"; state: "open" | "lost" };
+
+/** One argument of an MCP server's command. A masked one holds what looks like a secret and is named by its position. */
+export interface McpArg {
+  text: string;
+  masked: boolean;
+}
+
+/** An MCP server from Muse Code's own settings, or from a project's `.mcp.json`. */
+export interface McpServer {
+  name: string;
+  enabled: boolean;
+  /** Muse refuses to start a thread when a required server fails. */
+  required: boolean;
+  transport: "stdio" | "http";
+  command: string | null;
+  args: McpArg[];
+  url: string | null;
+  urlMasked: boolean;
+  /** Names only: the values stay where Muse keeps them. */
+  env: string[];
+  headers: string[];
+  source: "user" | "project";
+  auth: "none" | "logged-out" | "logged-in";
+}
+
+export interface McpStatus {
+  state: "ready" | "failed" | "needs-login" | "withheld";
+  detail: string | null;
+}
+
+/** What starting every server once found out. */
+export interface McpCheck {
+  at: number;
+  /** Muse holds servers back in a folder nobody told it to trust. */
+  untrusted: boolean;
+  /** Set when the check itself could not run; the statuses are then the last known ones. */
+  error: string | null;
+  statuses: Record<string, McpStatus>;
+}
+
+export interface McpListing {
+  servers: McpServer[];
+  /** Where this Muse runs, for people. */
+  where: string;
+  /** Whether other agents' servers can be offered here. */
+  agents: boolean;
+  check: McpCheck | null;
+}
+
+/** Which Muse settings are meant: an account's, seen from one project or from none (`cwd` empty). */
+export interface McpScope {
+  cwd: string;
+  account: string | null;
+}
+
+/** A server as the form sends it. `keep` leaves a saved value the page was never shown. */
+export interface McpServerInput {
+  name: string;
+  transport: "stdio" | "http";
+  command: string;
+  args: (string | { keep: number })[];
+  url: string | { keep: true };
+  /** Environment variables for a command, headers for an address. */
+  values: { name: string; value: string | { keep: true } }[];
+}
+
+export type McpAgentId = "claude" | "codex" | "cursor" | "opencode" | "gemini";
+
+/** A server found in another coding agent's own settings. */
+export interface AgentMcpServer {
+  agent: McpAgentId;
+  name: string;
+  /** The folder a server was set up for, when the agent keeps servers per project. */
+  project: string | null;
+  transport: "stdio" | "http";
+  /** Muse cannot use a server that needs the older SSE transport. */
+  supported: boolean;
+  enabled: boolean;
+  command: string | null;
+  args: McpArg[];
+  url: string | null;
+  urlMasked: boolean;
+  /** Variables or headers the server takes. `text` is a plain `${NAME}` reference, or empty for a value to enter. */
+  values: { name: string; text: string }[];
+}
+
+export interface McpLogin {
+  id: string;
+  name: string;
+  state: "waiting" | "done" | "failed";
+  url: string;
+  /** The sign-in only finishes once the address the browser ends on is pasted back. */
+  paste: boolean;
+  message: string | null;
+}

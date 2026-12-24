@@ -7,6 +7,7 @@ import {
   parseTitleSettings,
   parseYoloSettings,
   type AccountView,
+  type AgentMcpServer,
   type ApprovalDecisionInput,
   type ApprovalMode,
   type AttachmentView,
@@ -20,6 +21,11 @@ import {
   type GoalAction,
   type HeliconClient,
   type HeliconEvent,
+  type McpCheck,
+  type McpListing,
+  type McpLogin,
+  type McpScope,
+  type McpServerInput,
   type ModelOption,
   type OmpImportResult,
   type OutputRange,
@@ -112,6 +118,13 @@ const CALL_TIMEOUT_MS = 60_000;
 const SHELL_TIMEOUT_MS = 150_000;
 /** Two missed heartbeats. The server sends one every 25s, so silence this long means the stream is gone. */
 const STREAM_IDLE_MS = 70_000;
+
+/** Checking MCP servers starts all of them, and a slow one gets most of a minute. */
+const MCP_CHECK_TIMEOUT_MS = 120_000;
+
+function mcpQuery(scope: McpScope): string {
+  return `cwd=${enc(scope.cwd)}${scope.account ? `&account=${enc(scope.account)}` : ""}`;
+}
 
 async function call<T>(method: string, path: string, body?: unknown, timeoutMs = CALL_TIMEOUT_MS): Promise<T> {
   let response: Response;
@@ -347,6 +360,54 @@ export class WebHeliconClient implements HeliconClient {
 
   async loginAccount(id: string): Promise<{ url: string; code: string | null } | { fallback: string }> {
     return call<{ url: string; code: string | null } | { fallback: string }>("POST", `/api/accounts/${enc(id)}/login`);
+  }
+
+  async listMcpServers(scope: McpScope): Promise<McpListing> {
+    return call<McpListing>("GET", `/api/mcp/servers?${mcpQuery(scope)}`);
+  }
+
+  async addMcpServer(scope: McpScope, server: McpServerInput, from?: Pick<AgentMcpServer, "agent" | "name" | "project">): Promise<McpListing> {
+    return call<McpListing>("POST", "/api/mcp/servers", { ...scope, server, from });
+  }
+
+  async updateMcpServer(scope: McpScope, name: string, server: McpServerInput): Promise<McpListing> {
+    return call<McpListing>("PATCH", "/api/mcp/servers", { ...scope, name, server });
+  }
+
+  async setMcpServerEnabled(scope: McpScope, name: string, enabled: boolean): Promise<McpListing> {
+    return call<McpListing>("PATCH", "/api/mcp/servers", { ...scope, name, enabled });
+  }
+
+  async removeMcpServer(scope: McpScope, name: string): Promise<McpListing> {
+    return call<McpListing>("DELETE", "/api/mcp/servers", { ...scope, name });
+  }
+
+  async checkMcpServers(scope: McpScope): Promise<McpCheck> {
+    return call<McpCheck>("POST", "/api/mcp/check", scope, MCP_CHECK_TIMEOUT_MS);
+  }
+
+  async listAgentMcpServers(scope: McpScope): Promise<{ servers: AgentMcpServer[]; failed: string[] }> {
+    return call<{ servers: AgentMcpServer[]; failed: string[] }>("GET", `/api/mcp/agents?${mcpQuery(scope)}`);
+  }
+
+  async startMcpLogin(scope: McpScope, name: string): Promise<McpLogin> {
+    return call<McpLogin>("POST", "/api/mcp/login", { ...scope, name });
+  }
+
+  async mcpLogin(id: string): Promise<McpLogin> {
+    return call<McpLogin>("GET", `/api/mcp/login/${enc(id)}`);
+  }
+
+  async finishMcpLogin(id: string, address: string): Promise<McpLogin> {
+    return call<McpLogin>("POST", `/api/mcp/login/${enc(id)}`, { url: address });
+  }
+
+  async cancelMcpLogin(id: string): Promise<void> {
+    await call("DELETE", `/api/mcp/login/${enc(id)}`);
+  }
+
+  async logoutMcpServer(scope: McpScope, name: string): Promise<McpListing> {
+    return call<McpListing>("POST", "/api/mcp/logout", { ...scope, name });
   }
 
   async getYoloSettings(): Promise<YoloSettings> {
