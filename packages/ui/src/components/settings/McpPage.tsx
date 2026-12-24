@@ -567,7 +567,7 @@ export function McpPage() {
                 <ul>
                   {foundShown.map((entry) => (
                     <FoundRow
-                      key={`${entry.agent}:${entry.project ?? ""}:${entry.name}`}
+                      key={`${entry.agent}:${entry.project ?? ""}:${entry.name}:${entry.revision}`}
                       scope={scope}
                       found={entry}
                       servers={servers}

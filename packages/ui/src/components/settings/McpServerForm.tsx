@@ -104,9 +104,9 @@ function Form(props: { scope: McpScope; target: McpFormTarget; taken: string[]; 
       props.scope,
       mcpInputOf(ready),
       target.kind === "edit"
-        ? { edit: target.server.name }
+        ? { edit: target.server }
         : target.kind === "import"
-          ? { from: { agent: target.found.agent, name: target.found.name, project: target.found.project } }
+          ? { from: { agent: target.found.agent, name: target.found.name, project: target.found.project, revision: target.found.revision } }
           : null,
     );
     setSaving(false);

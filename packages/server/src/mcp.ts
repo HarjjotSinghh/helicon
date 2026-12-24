@@ -1,3 +1,5 @@
+import { createHmac, randomBytes } from "node:crypto";
+
 /**
  * MCP servers as Muse Code has them configured: reading `muse mcp list --json`, turning one on or off,
  * and adding, changing or removing one in the settings file Muse reads.
@@ -31,6 +33,8 @@ export interface McpServer {
   headers: string[];
   source: McpSource;
   auth: McpAuth;
+  /** Changes with the command, arguments and address, so a form sends back which ones its kept values belong to. */
+  revision: string;
 }
 
 /** A row with the file it came from, which only the server needs. */
@@ -40,6 +44,13 @@ export interface McpRow extends McpServer {
 }
 
 export const MASK = "\u2022\u2022\u2022\u2022\u2022\u2022";
+
+const REVISION_KEY = randomBytes(32);
+
+/** Stands for a server's command, arguments and address without giving anything in them away. */
+export function revisionOf(command: string | null, args: string[], url: string | null): string {
+  return createHmac("sha256", REVISION_KEY).update(JSON.stringify([command, args, url])).digest("hex").slice(0, 32);
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -186,7 +197,10 @@ export function parseMcpList(stdout: string): McpRow[] | null {
     if (!row || typeof name !== "string" || !name) {
       continue;
     }
-    const url = typeof row["url"] === "string" ? maskUrl(row["url"]) : null;
+    const command = typeof row["command"] === "string" ? row["command"] : null;
+    const args = strings(row["args"]);
+    const rawUrl = typeof row["url"] === "string" ? row["url"] : null;
+    const url = rawUrl === null ? null : maskUrl(rawUrl);
     const source = typeof row["source"] === "string" ? row["source"] : "user";
     const auth = row["auth"];
     servers.push({
@@ -194,14 +208,15 @@ export function parseMcpList(stdout: string): McpRow[] | null {
       enabled: row["enabled"] !== false,
       required: row["required"] === true,
       transport: url ? "http" : "stdio",
-      command: typeof row["command"] === "string" ? row["command"] : null,
-      args: maskArgs(strings(row["args"])),
+      command,
+      args: maskArgs(args),
       url: url?.text ?? null,
       urlMasked: url?.masked ?? false,
       env: Object.keys(asRecord(row["env"]) ?? {}),
       headers: Object.keys(asRecord(row["headers"]) ?? {}),
       source: source === "user" ? "user" : "project",
       auth: auth === "logged-in" || auth === "logged-out" ? auth : "none",
+      revision: revisionOf(command, args, rawUrl),
       file: source === "user" ? null : source,
     });
   }

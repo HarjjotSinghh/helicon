@@ -173,6 +173,9 @@ function lastLine(output: string): string | null {
   return lines.length ? maskText(lines[lines.length - 1]!) : null;
 }
 
+/** The parts of a saved server that kept values are taken from by position. */
+const launchOf = (entry: Record<string, unknown> | null) => JSON.stringify([entry?.["command"], entry?.["args"], entry?.["url"]]);
+
 export class McpService {
   private readonly checks = new Map<string, McpCheck>();
   /** Checks under way, with the servers that changed since each began: what it finds out about those is out of date. */
@@ -290,26 +293,40 @@ export class McpService {
   private async agentEntry(place: McpPlace, from: Record<string, unknown>): Promise<Record<string, unknown>> {
     const { servers } = place.direct ? await readAgentMcpServers(this.deps.agents) : { servers: [] };
     const found = servers.find(
-      (server) => server.agent === from["agent"] && server.name === from["name"] && server.project === (from["project"] ?? null),
+      (server) =>
+        server.agent === from["agent"] &&
+        server.name === from["name"] &&
+        server.project === (from["project"] ?? null) &&
+        server.revision === from["revision"],
     );
     if (!found) {
-      throw new McpError(404, "That server is no longer in the other agent's settings.");
+      throw new McpError(409, "That server changed in the other agent's settings, or is no longer there. Close this form and add it again.");
     }
     return { args: found.rawArgs, url: found.rawUrl };
   }
 
-  /** Replaces one of the user's own servers, keeping values the page was not shown. */
-  async update(cwd: string, accountId: string | null, name: string, body: Record<string, unknown>): Promise<McpListing> {
+  /** Replaces one of the user's own servers. Values the page was not shown are kept, as long as `revision` still fits. */
+  async update(cwd: string, accountId: string | null, name: string, body: Record<string, unknown>, revision: unknown): Promise<McpListing> {
     const place = await this.deps.place(cwd, accountId);
     const input = parseMcpInput(body);
+    const keeps = "keep" in input.url || input.args.some((arg) => "keep" in arg);
+    const seen = keeps ? launchOf(readServerEntry(await place.read(null), name)) : null;
     const row = await this.row(place, cwd, name);
     if (row.source !== "user") {
       throw new McpError(400, `${name} comes from this project's .mcp.json. Edit it there.`);
+    }
+    // Kept arguments go by position, which means nothing once the saved ones have moved.
+    const moved = new McpError(409, `${name} changed since this form was opened. Close it and open it again.`);
+    if (keeps && revision !== row.revision) {
+      throw moved;
     }
     await this.edit(place, null, (text) => {
       const previous = readServerEntry(text, name);
       if (!previous) {
         throw new McpError(404, `Muse Code no longer has a server called ${name}.`);
+      }
+      if (keeps && launchOf(previous) !== seen) {
+        throw moved;
       }
       if (input.name !== name && readServerEntry(text, input.name)) {
         throw new McpInputError(`There is already a server called ${input.name}.`);

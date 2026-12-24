@@ -1,5 +1,6 @@
 import type {
   AgentMcpServer,
+  McpOrigin,
   ApprovalMode,
   EnvironmentStatus,
   FeedSettings,
@@ -135,8 +136,8 @@ export interface HeliconClient {
   /** Muse Code's MCP servers. Changes answer with the list as it stands afterwards. */
   listMcpServers(scope: McpScope): Promise<McpListing>;
   /** `from` names the other agent's server this one is copied from, whose hidden values are kept. */
-  addMcpServer(scope: McpScope, server: McpServerInput, from?: Pick<AgentMcpServer, "agent" | "name" | "project">): Promise<McpListing>;
-  updateMcpServer(scope: McpScope, name: string, server: McpServerInput): Promise<McpListing>;
+  addMcpServer(scope: McpScope, server: McpServerInput, from?: McpOrigin): Promise<McpListing>;
+  updateMcpServer(scope: McpScope, name: string, server: McpServerInput, revision: string): Promise<McpListing>;
   setMcpServerEnabled(scope: McpScope, name: string, enabled: boolean): Promise<McpListing>;
   removeMcpServer(scope: McpScope, name: string): Promise<McpListing>;
   /** Starts every enabled server once to see which come up, which can take most of a minute. */

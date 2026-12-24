@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse as parseToml } from "smol-toml";
-import { maskArgs, maskUrl, type McpArg } from "./mcp.js";
+import { maskArgs, maskUrl, revisionOf, type McpArg } from "./mcp.js";
 
 /**
  * MCP servers other coding agents on this machine have in their own config files, so one can be copied to Muse.
@@ -26,6 +26,8 @@ export interface AgentMcpServer {
   urlMasked: boolean;
   /** Variables or headers the server takes. `text` is a plain `${NAME}` reference, or empty for a value to enter. */
   values: { name: string; text: string }[];
+  /** Tells this one from another of the same name, and from what it was before its config changed. */
+  revision: string;
 }
 
 /** A found server with what the browser never sees: its real arguments and address. */
@@ -122,6 +124,7 @@ function toRow(agent: AgentId, name: string, project: string | null, found: Foun
       url: address?.text ?? null,
       urlMasked: address?.masked ?? false,
       values: found.values,
+      revision: revisionOf(command, http ? [] : args, http ? url : null),
       rawArgs: http ? [] : args,
       rawUrl: http ? url : null,
     },
@@ -230,5 +233,7 @@ export async function readAgentMcpServers(context: AgentMcpContext): Promise<{ s
       }
     }),
   );
-  return { servers: found.flat(), failed };
+  // OpenCode reads two files, and the same server in both is one server.
+  const servers = new Map(found.flat().map((row) => [JSON.stringify([row.agent, row.project, row.name, row.revision]), row]));
+  return { servers: [...servers.values()], failed };
 }

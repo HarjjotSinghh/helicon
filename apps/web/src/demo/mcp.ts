@@ -16,6 +16,7 @@ const command = (name: string, run: string, args: McpServer["args"], more: Parti
   headers: [],
   source: "user",
   auth: "none",
+  revision: "",
   ...more,
 });
 
@@ -28,10 +29,10 @@ const address = (name: string, url: string, more: Partial<McpServer> = {}): McpS
 });
 
 const FOUND: AgentMcpServer[] = [
-  { agent: "claude", name: "context7", project: null, transport: "http", supported: true, enabled: true, command: null, args: [], url: "https://mcp.context7.com/mcp", urlMasked: false, values: [] },
-  { agent: "claude", name: "playwright", project: null, transport: "stdio", supported: true, enabled: true, command: "npx", args: plain("-y", "@playwright/mcp@latest"), url: null, urlMasked: false, values: [] },
-  { agent: "codex", name: "sentry", project: null, transport: "http", supported: true, enabled: true, command: null, args: [], url: "https://mcp.sentry.dev/mcp", urlMasked: false, values: [{ name: "Authorization", text: "" }] },
-  { agent: "cursor", name: "old-search", project: null, transport: "http", supported: false, enabled: true, command: null, args: [], url: "https://search.example.com/sse", urlMasked: false, values: [] },
+  { agent: "claude", name: "context7", project: null, transport: "http", supported: true, enabled: true, command: null, args: [], url: "https://mcp.context7.com/mcp", urlMasked: false, values: [], revision: "" },
+  { agent: "claude", name: "playwright", project: null, transport: "stdio", supported: true, enabled: true, command: "npx", args: plain("-y", "@playwright/mcp@latest"), url: null, urlMasked: false, values: [], revision: "" },
+  { agent: "codex", name: "sentry", project: null, transport: "http", supported: true, enabled: true, command: null, args: [], url: "https://mcp.sentry.dev/mcp", urlMasked: false, values: [{ name: "Authorization", text: "" }], revision: "" },
+  { agent: "cursor", name: "old-search", project: null, transport: "http", supported: false, enabled: true, command: null, args: [], url: "https://search.example.com/sse", urlMasked: false, values: [], revision: "" },
 ];
 
 /** Demo mode's MCP servers: one of each state, kept in memory. */

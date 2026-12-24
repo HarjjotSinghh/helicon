@@ -36,6 +36,7 @@ const server = (name: string, more: Partial<McpServer> = {}): McpServer => ({
   headers: [],
   source: "user",
   auth: "none",
+  revision: "1",
   ...more,
 });
 
@@ -66,6 +67,7 @@ const found: AgentMcpServer = {
     { name: "HOME_DIR", text: "${HOME}" },
     { name: "TOKEN", text: "" },
   ],
+  revision: "1",
 };
 
 describe("MCP servers in the list", () => {
@@ -367,6 +369,19 @@ describe("the MCP servers manager", () => {
     await work;
     assert.equal(app.login, null);
     assert.deepEqual(cancelled, ["7"]);
+  });
+
+  it("says which server the kept values of an edit belong to", async () => {
+    const sent: unknown[] = [];
+    const app = setup({
+      updateMcpServer: async (_scope, name, _server, revision) => {
+        sent.push(name, revision);
+        return listing([]);
+      },
+    });
+    const old = server("a", { revision: "7" });
+    assert.equal(await app.manager.save(scope, { ...mcpInputOf(draftOfServer(old)), name: "b" }, { edit: old }), null);
+    assert.deepEqual(sent, ["a", "7"]);
   });
 
   it("hands the form what went wrong instead of a toast", async () => {

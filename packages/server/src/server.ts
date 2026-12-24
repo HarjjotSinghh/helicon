@@ -3737,7 +3737,7 @@ export class HeliconServer {
         return answer(await this.mcp.add(cwd, accountId, server, asRecord(body["from"])));
       }
       if (method === "PATCH" && server) {
-        return answer(await this.mcp.update(cwd, accountId, name(), server));
+        return answer(await this.mcp.update(cwd, accountId, name(), server, body["revision"]));
       }
       if (method === "PATCH" && typeof body["enabled"] === "boolean") {
         return answer(await this.mcp.setEnabled(cwd, accountId, name(), body["enabled"]));

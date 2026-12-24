@@ -8,6 +8,7 @@ import {
   parseYoloSettings,
   type AccountView,
   type AgentMcpServer,
+  type McpOrigin,
   type ApprovalDecisionInput,
   type ApprovalMode,
   type AttachmentView,
@@ -366,12 +367,12 @@ export class WebHeliconClient implements HeliconClient {
     return call<McpListing>("GET", `/api/mcp/servers?${mcpQuery(scope)}`);
   }
 
-  async addMcpServer(scope: McpScope, server: McpServerInput, from?: Pick<AgentMcpServer, "agent" | "name" | "project">): Promise<McpListing> {
+  async addMcpServer(scope: McpScope, server: McpServerInput, from?: McpOrigin): Promise<McpListing> {
     return call<McpListing>("POST", "/api/mcp/servers", { ...scope, server, from });
   }
 
-  async updateMcpServer(scope: McpScope, name: string, server: McpServerInput): Promise<McpListing> {
-    return call<McpListing>("PATCH", "/api/mcp/servers", { ...scope, name, server });
+  async updateMcpServer(scope: McpScope, name: string, server: McpServerInput, revision: string): Promise<McpListing> {
+    return call<McpListing>("PATCH", "/api/mcp/servers", { ...scope, name, server, revision });
   }
 
   async setMcpServerEnabled(scope: McpScope, name: string, enabled: boolean): Promise<McpListing> {

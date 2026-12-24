@@ -507,7 +507,7 @@ export class DemoClient implements HeliconClient {
   async listMcpServers(scope: McpScope) {
     return this.mcp.list(scope);
   }
-  async addMcpServer(scope: McpScope, server: McpServerInput, _from?: Pick<AgentMcpServer, "agent" | "name" | "project">) {
+  async addMcpServer(scope: McpScope, server: McpServerInput) {
     return this.mcp.add(scope, server);
   }
   async updateMcpServer(scope: McpScope, name: string, server: McpServerInput) {

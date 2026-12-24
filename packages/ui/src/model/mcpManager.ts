@@ -1,5 +1,5 @@
 import { errorMessage, type HeliconClient } from "../client.js";
-import type { AgentMcpServer, McpListing, McpScope, McpServerInput } from "../types.js";
+import type { McpListing, McpOrigin, McpScope, McpServer, McpServerInput } from "../types.js";
 import { blankMcpScope, mcpBusyKey, mcpCheckDue, mcpKey, type McpLoginState, type McpScopeState } from "./mcp.js";
 import type { AppState, Toast } from "./store.js";
 
@@ -146,13 +146,13 @@ export class McpManager {
   async save(
     scope: McpScope,
     server: McpServerInput,
-    target: { edit: string } | { from: Pick<AgentMcpServer, "agent" | "name" | "project"> } | null,
+    target: { edit: Pick<McpServer, "name" | "revision"> } | { from: McpOrigin } | null,
   ): Promise<string | null> {
     const edit = target && "edit" in target ? target.edit : null;
     try {
       await this.mutate(scope, () =>
         edit !== null
-          ? this.host.client.updateMcpServer(scope, edit, server)
+          ? this.host.client.updateMcpServer(scope, edit.name, server, edit.revision)
           : this.host.client.addMcpServer(scope, server, target && "from" in target ? target.from : undefined),
       );
     } catch (error) {

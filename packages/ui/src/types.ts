@@ -620,6 +620,8 @@ export interface McpServer {
   headers: string[];
   source: "user" | "project";
   auth: "none" | "logged-out" | "logged-in";
+  /** Changes with the command, arguments and address. Goes back with values that are kept without being shown. */
+  revision: string;
 }
 
 export interface McpStatus {
@@ -681,7 +683,11 @@ export interface AgentMcpServer {
   urlMasked: boolean;
   /** Variables or headers the server takes. `text` is a plain `${NAME}` reference, or empty for a value to enter. */
   values: { name: string; text: string }[];
+  revision: string;
 }
+
+/** Which found server a new one is copied from. */
+export type McpOrigin = Pick<AgentMcpServer, "agent" | "name" | "project" | "revision">;
 
 export interface McpLogin {
   id: string;

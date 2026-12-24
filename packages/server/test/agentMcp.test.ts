@@ -83,6 +83,15 @@ describe("servers from other agents", () => {
     assert.deepEqual(servers[1]!.values, [{ name: "K", text: "${MY_K}" }]);
   });
 
+  it("tells OpenCode's two files apart when they hold different servers of one name", async () => {
+    const file = (name: string) => join(HOME, ".config", "opencode", name);
+    const config = (key: string) => JSON.stringify({ mcp: { same: { type: "local", command: ["run"] }, search: { type: "local", command: ["run", "--api-key", key] } } });
+    const { servers } = await scan({ [file("opencode.json")]: config("first"), [file("opencode.jsonc")]: config("second") });
+    assert.deepEqual(servers.map(({ name }) => name), ["same", "search", "search"]);
+    assert.deepEqual(servers[1]!.args, servers[2]!.args);
+    assert.notEqual(servers[1]!.revision, servers[2]!.revision);
+  });
+
   it("names a file it could not read and still lists the others", async () => {
     const { servers, failed } = await scan({
       [join(HOME, ".claude.json")]: "{ broken",

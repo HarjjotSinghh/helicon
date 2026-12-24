@@ -128,6 +128,7 @@ describe("muse mcp list --json", () => {
   it("reads each server, with noise before the JSON", () => {
     const rows = parseMcpList(`shell greeting\n${JSON.stringify(list)}\n`);
     assert.equal(rows?.length, 2);
+    assert.match(rows![0]!.revision, /^[0-9a-f]{32}$/);
     assert.deepEqual(rows![0], {
       name: "files",
       enabled: true,
@@ -144,6 +145,7 @@ describe("muse mcp list --json", () => {
       headers: [],
       source: "user",
       auth: "none",
+      revision: rows![0]!.revision,
       file: null,
     });
     assert.equal(rows![1]!.source, "project");

@@ -97,7 +97,7 @@ describe("changing Muse's MCP servers", () => {
     assert.ok(!JSON.stringify(added).includes(FAKE_KEY));
     await assert.rejects(muse.service.add("", null, { ...npx, name: "docs" }, null), /already a server called docs/);
 
-    await muse.service.update("", null, "docs", { ...npx, name: "library", args: ["-y", "docs-mcp@2"], values: [{ name: "DOCS_KEY", value: { keep: true } }] });
+    await muse.service.update("", null, "docs", { ...npx, name: "library", args: ["-y", "docs-mcp@2"], values: [{ name: "DOCS_KEY", value: { keep: true } }] }, undefined);
     assert.deepEqual(Object.keys(muse.saved()), ["library"]);
     assert.equal(muse.saved()["library"].env.DOCS_KEY, FAKE_KEY);
 
@@ -113,7 +113,7 @@ describe("changing Muse's MCP servers", () => {
     await muse.service.setEnabled("/work/app", null, "shared", false);
     assert.equal(muse.saved(PROJECT_FILE)["shared"].enabled, false);
     assert.deepEqual(muse.changes, ["/work/app"]);
-    await assert.rejects(muse.service.update("/work/app", null, "shared", { ...npx, name: "shared" }), /\.mcp\.json/);
+    await assert.rejects(muse.service.update("/work/app", null, "shared", { ...npx, name: "shared" }, undefined), /\.mcp\.json/);
   });
 
   it("starts over when the file changed under it, and gives up when it keeps changing", async () => {
@@ -139,16 +139,36 @@ describe("changing Muse's MCP servers", () => {
     assert.deepEqual(Object.keys(muse.saved()).sort(), ["a", "b", "c"]);
   });
 
+  it("keeps arguments only of the server the form was opened on", async () => {
+    const muse = fakeMuse({ user: settings({ search: { command: "npx", args: ["search", "--api-key", FAKE_KEY] } }) });
+    const { revision } = (await muse.service.list("", null)).servers[0]!;
+    const input = { ...npx, name: "search", args: ["search@2", "--api-key", { keep: 2 }] };
+    const theirs = settings({ search: { command: "npx", args: ["search", "--verbose", "--api-key", FAKE_KEY] } });
+
+    muse.state.beforeWrite = () => {
+      muse.files["user"] = theirs;
+    };
+    await assert.rejects(muse.service.update("", null, "search", input, revision), { status: 409 });
+    muse.state.beforeWrite = null;
+    await assert.rejects(muse.service.update("", null, "search", input, revision), { status: 409 });
+    assert.equal(muse.files["user"], theirs);
+
+    const now = (await muse.service.list("", null)).servers[0]!.revision;
+    await muse.service.update("", null, "search", { ...input, args: ["search@2", { keep: 3 }] }, now);
+    assert.deepEqual(muse.saved()["search"].args, ["search@2", FAKE_KEY]);
+  });
+
   it("copies the values it masked when adding another agent's server", async () => {
     const config = JSON.stringify({ mcpServers: { search: { command: "npx", args: ["search", "--api-key", FAKE_KEY], env: { MODE: "fast" } } } });
     const muse = fakeMuse({}, { agents: { home: "/h", env: {}, read: async (path: string) => (path.endsWith(".claude.json") ? config : gone()) } });
     const { servers } = await muse.service.agentServers("", null);
     assert.equal(servers.length, 1);
     assert.ok(!JSON.stringify(servers).includes(FAKE_KEY));
-    const { agent, name, project } = servers[0]!;
-    await muse.service.add("", null, { ...npx, name: "search", args: ["search", "--api-key", { keep: 2 }] }, { agent, name, project });
+    const { agent, name, project, revision } = servers[0]!;
+    await muse.service.add("", null, { ...npx, name: "search", args: ["search", "--api-key", { keep: 2 }] }, { agent, name, project, revision });
     assert.deepEqual(muse.saved()["search"].args, ["search", "--api-key", FAKE_KEY]);
-    await assert.rejects(muse.service.add("", null, { ...npx, name: "x" }, { agent, name: "gone", project }), { status: 404 });
+    await assert.rejects(muse.service.add("", null, { ...npx, name: "x" }, { agent, name: "gone", project, revision }), { status: 409 });
+    await assert.rejects(muse.service.add("", null, { ...npx, name: "x" }, { agent, name, project, revision: "older" }), { status: 409 });
   });
 
   it("explains a missing, an old and a misconfigured Muse", async () => {
