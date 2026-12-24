@@ -3553,10 +3553,13 @@ export class HeliconServer {
     }
   }
 
-  /** Marks the hosts that started with older MCP settings, and replaces each once nothing runs on it. */
+  /**
+   * Marks the hosts that started with older MCP settings, and replaces each once nothing runs on it. A project's own
+   * servers are the same whichever account a thread uses, so `cwd` stands for every host of that project.
+   */
   private mcpChanged(mcpKey: string, cwd: string | null): void {
     const mark = (managed: ManagedHost) => {
-      if (managed.mcpKey === mcpKey && (cwd === null || this.hostKey(cwd, managed.accountId) === managed.key)) {
+      if (cwd === null ? managed.mcpKey === mcpKey : this.hostKey(cwd, managed.accountId) === managed.key) {
         managed.stale = true;
         this.staleTimer ??= setInterval(() => this.retireStaleHosts(), Math.min(1000, this.options.hostQuietMs)).unref();
       }

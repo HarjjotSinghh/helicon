@@ -3460,6 +3460,35 @@ describe("MCP servers", () => {
     assert.equal((await get(base, `/api/mcp/servers?cwd=${encodeURIComponent(project)}`)).check.statuses.docs.state, "ready");
   });
 
+  it("replaces every login's host of a project when the project's own servers change", async () => {
+    const connection = new FakeConnection();
+    let sessions = 0;
+    connection.replies.set("session/start", () => ({ session: { sessionId: `s${++sessions}` } }));
+    const aonia = createAonia({ home: await mkdtemp(join(tmpdir(), "helicon-aonia-")), platform: "linux", musePath: "muse" });
+    await aonia.createProfile("work");
+    const shared: { file: string } = { file: "" };
+    const { base, home, project, closed, probe } = await withMuse(connection, {
+      aonia,
+      mcpRun: async () => {
+        const { mcpServers } = JSON.parse(await readFile(shared.file, "utf8")) as { mcpServers: Record<string, Record<string, unknown>> };
+        const servers = Object.entries(mcpServers).map(([name, entry]) => ({ name, enabled: true, type: "stdio", source: shared.file, ...entry }));
+        return { stdout: JSON.stringify({ servers }), stderr: "", exitCode: 0, missing: false };
+      },
+    });
+    shared.file = join(project, ".mcp.json");
+    await writeFile(shared.file, JSON.stringify({ mcpServers: { docs: { command: "docs" } } }));
+    const other = join(home, "other");
+    await mkdir(other);
+    for (const start of [{ cwd: project, accountId: "work" }, { cwd: project }, { cwd: other }]) {
+      assert.equal((await send(base, "/api/sessions", start)).status, 200);
+    }
+    assert.equal(probe.targets.length, 3);
+    await send(base, "/api/mcp/servers", { cwd: project, name: "docs", enabled: false }, "PATCH");
+    await waitFor(() => closed.length === 2, "both hosts of the project to close");
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(closed.length, 2, "the other project keeps its host");
+  });
+
   it("replaces a running host for new servers, but not while a turn runs on it", async () => {
     const connection = new FakeConnection();
     const { record } = quietSession(connection);

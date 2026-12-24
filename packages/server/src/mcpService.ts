@@ -102,6 +102,8 @@ const LOGIN_URL_TIMEOUT_MS = 30_000;
 const LOGIN_TIMEOUT_MS = 10 * 60_000;
 /** Finished sign-ins kept so the page can still read how they ended. */
 const LOGINS_KEPT = 20;
+/** Muse keeps sign-ins with the user's own settings, also those for a project's servers. */
+const SIGN_IN = { source: "user" } as const;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -251,23 +253,24 @@ export class McpService {
   }
 
   private async changed(place: McpPlace, cwd: string, row: Pick<McpRow, "source">, names: string[]): Promise<McpListing> {
-    this.forget(place, names);
-    this.deps.changed(place, row.source === "project" ? cwd : null);
+    this.settingsChanged(place, cwd, row, names);
     return this.listAt(place, cwd);
   }
 
-  /** What was known about these servers no longer holds, in any project that shares them. */
-  private forget(place: McpPlace, names: string[]): void {
+  /** What was known about these servers no longer holds where they are shared: every project of one Muse, or one project with every login. */
+  private settingsChanged(place: McpPlace, cwd: string, row: Pick<McpRow, "source">, names: string[]): void {
+    const shares = (key: string) => (row.source === "project" ? key.endsWith(`\n${cwd}`) : key.startsWith(`${place.key}\n`));
     for (const [key, check] of this.checks) {
-      if (key.startsWith(`${place.key}\n`)) {
+      if (shares(key)) {
         this.checks.set(key, without(check, names));
       }
     }
     for (const [key, { outdated }] of this.checking) {
-      if (key.startsWith(`${place.key}\n`)) {
+      if (shares(key)) {
         names.forEach((name) => outdated.add(name));
       }
     }
+    this.deps.changed(place, row.source === "project" ? cwd : null);
   }
 
   /** Adds a server to the user's own settings. `from` copies what was masked from another agent's config. */
@@ -343,12 +346,12 @@ export class McpService {
 
   async logout(cwd: string, accountId: string | null, name: string): Promise<McpListing> {
     const place = await this.deps.place(cwd, accountId);
-    const row = await this.row(place, cwd, name);
+    await this.row(place, cwd, name);
     const result = await place.muse(["mcp", "logout", ...commandName(name)]);
     if (result.exitCode !== 0) {
       throw new McpError(502, failure(result, `Muse Code could not sign out of ${name}.`));
     }
-    return this.changed(place, cwd, row, [name]);
+    return this.changed(place, cwd, SIGN_IN, [name]);
   }
 
   async agentServers(cwd: string, accountId: string | null): Promise<{ servers: AgentMcpServer[]; failed: string[] }> {
@@ -450,8 +453,7 @@ export class McpService {
         login.message = message;
         clearTimeout(login.timer ?? undefined);
         if (state === "done") {
-          this.forget(place, [name]);
-          this.deps.changed(place, row.source === "project" ? cwd : null);
+          this.settingsChanged(place, cwd, SIGN_IN, [name]);
         }
         if (login.url || state === "done") {
           resolvePromise(view(login));
