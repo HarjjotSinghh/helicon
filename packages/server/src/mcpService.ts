@@ -385,18 +385,19 @@ export class McpService {
     const row = await this.row(place, cwd, name);
     const saved = (text: string | null) => JSON.stringify(readServerEntry(text, name));
     const chosen = saved(await place.read(row.file));
+    let signedOut: boolean | null = null;
     /** Whether the server is still there to remove. One that was changed since is not the one that was chosen. */
     const present = (text: string | null) => {
       const now = saved(text);
       if (now !== "null" && now !== chosen) {
-        throw new McpError(409, `${name} changed while it was being removed, so it was kept. Remove it again if it should still go.`);
+        const kept = signedOut ? "kept, but it is signed out now" : "kept";
+        throw new McpError(409, `${name} changed while it was being removed, so it was ${kept}. Remove it again if it should still go.`);
       }
       return now !== "null";
     };
     // A stored sign-in serves every project, so signing out has to stop the ones waiting in the others as well.
     const signsOut = row.auth === "logged-in" && !name.startsWith("-");
     const release = await this.holdLogins(place, name, `${name} was removed, so its sign-in was stopped.`, row.source === "project" && !signsOut ? cwd : null);
-    let signedOut = true;
     try {
       if (signsOut) {
         present(await place.read(row.file));
@@ -410,7 +411,7 @@ export class McpService {
       release();
     }
     const listing = await this.changed(place, cwd, row, [name]);
-    return signedOut ? listing : { ...listing, notice: "Muse Code could not sign out of it. To try again, add the server back under the same name." };
+    return signedOut !== false ? listing : { ...listing, notice: "Muse Code could not sign out of it. To try again, add the server back under the same name." };
   }
 
   async logout(cwd: string, accountId: string | null, name: string): Promise<McpListing> {

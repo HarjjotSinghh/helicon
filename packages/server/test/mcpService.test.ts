@@ -529,6 +529,16 @@ describe("signing in to a server", () => {
     await muse.service.close();
   });
 
+  it("says a kept server is signed out when it changed only after the sign-out", async () => {
+    const muse = fakeMuse({ user: remote });
+    muse.state.loggedIn = ["remote"];
+    const changed = { ...muse.saved()["remote"], headers: { "X-Team": "two" } };
+    muse.state.beforeWrite = () => void (muse.files["user"] = settings({ remote: changed }));
+    await assert.rejects(muse.service.remove("", null, "remote"), { status: 409, message: /kept, but it is signed out now/ });
+    assert.deepEqual(muse.saved()["remote"], changed);
+    assert.ok(muse.ran.some((args) => args[1] === "logout"));
+  });
+
   it("lets no sign-in start while its server is changed, and signs out only once a stopped one is gone", async () => {
     const muse = fakeMuse({ user: remote });
     const starting = assert.rejects(muse.service.login("", null, "remote"), /signed out/);
