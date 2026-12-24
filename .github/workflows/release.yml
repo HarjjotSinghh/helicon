@@ -8,7 +8,12 @@ on:
   workflow_dispatch:
 
 jobs:
+  # No desktop build is published until every CI job passes, macOS included. If a job never got a runner, rerun the failed jobs.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   desktop-windows:
+    needs: ci
     permissions:
       contents: write
       # SignPath reads the unsigned installer back from this run's artifacts.
