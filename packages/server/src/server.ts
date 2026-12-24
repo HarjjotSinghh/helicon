@@ -1890,12 +1890,13 @@ export class HeliconServer {
       if (effort !== undefined && effort !== null && !isReasoningEffort(effort)) {
         throw new HttpError(400, "Unknown reasoningEffort.");
       }
-      // Before the host is chosen: one with older MCP settings may close while large files are written.
-      const prepared = await this.prepareAttachments(this.store.findSession(sessionId)?.cwd ?? "", files);
-      const manager = await this.managerForSession(sessionId);
       if (typeof effort === "string") {
-        await this.applyEffort(manager, sessionId, effort);
+        // First, because a thread that is not loaded is refused here and sent again, which would write its files twice.
+        await this.applyEffort(await this.managerForSession(sessionId), sessionId, effort);
       }
+      const prepared = await this.prepareAttachments(this.store.findSession(sessionId)?.cwd ?? "", files);
+      // Chosen after the files: a host with older MCP settings may close while large ones are written.
+      const manager = await this.managerForSession(sessionId);
       this.wake(sessionId);
       const ack = await manager.sendTurn(sessionId, prepared.prompt(text), {
         displayText: str(body["displayText"]) ?? undefined,

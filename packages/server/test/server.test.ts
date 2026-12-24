@@ -1,7 +1,7 @@
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1368,9 +1368,16 @@ describe("HeliconServer", () => {
     assert.equal(connection.calls.at(-1)?.params?.["reasoningEffort"], "low");
 
     connection.replies.set("session/setReasoningEffort", new MspTestError("not loaded", "sessionNotLoaded"));
-    const unloaded = await send(base, "/api/turns", { sessionId: "s1", text: "six", reasoningEffort: "medium" });
+    const cwd = await mkdtemp(join(tmpdir(), "helicon-effort-"));
+    await send(base, "/api/sessions", { cwd });
+    const attachments = [{ name: "notes.txt", mediaType: "text/plain", base64: Buffer.from("hi").toString("base64") }];
+    const unloaded = await send(base, "/api/turns", { sessionId: "s1", text: "six", reasoningEffort: "medium", attachments });
     assert.equal(unloaded.status, 409);
     assert.equal(unloaded.json.kind, "sessionNotLoaded", "the UI reloads and retries on this kind");
+    assert.deepEqual(await readdir(cwd), [], "the retry sends the file again, so nothing is written yet");
+    connection.replies.set("session/setReasoningEffort", {});
+    assert.equal((await send(base, "/api/turns", { sessionId: "s1", text: "six", reasoningEffort: "medium", attachments })).status, 200);
+    assert.deepEqual(await readdir(join(cwd, ".helicon", "attachments")), ["notes.txt"]);
   });
 
   it("drives goals, subagents, background tasks and workflow children", async () => {
