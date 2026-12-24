@@ -2,7 +2,7 @@ import { ArchiveIcon, ArrowsInIcon, ChartBarIcon, ClockCounterClockwiseIcon, Dot
 import { Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useApp, useController, useNow } from "../../app/context.js";
 import { useImeGuard } from "../../app/ime.js";
-import { SettingsPage, UsagePage } from "../../app/lazy.js";
+import { McpPage, SettingsPage, UsagePage } from "../../app/lazy.js";
 import { isEditorHosted, postToHost } from "../../app/host.js";
 import { inFolder, usePanel } from "../../app/panel.js";
 import { basename, relativeTime } from "../../model/format.js";
@@ -56,6 +56,12 @@ export function PanelShell() {
     body = (
       <Suspense fallback={null}>
         <SettingsPage />
+      </Suspense>
+    );
+  } else if (route.kind === "mcp") {
+    body = (
+      <Suspense fallback={null}>
+        <McpPage />
       </Suspense>
     );
   } else if (!cwd) {
