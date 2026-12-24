@@ -62,39 +62,32 @@ function looksSecret(value: string): boolean {
   return KNOWN_KEY.test(value) || LOOKS_RANDOM.test(value);
 }
 
-/** An address with any password, secret query value or key-like path part masked. */
+const isSecretName = (name: string) => SECRET_NAME.test(name.replace(/([a-z0-9])([A-Z])/g, "$1-$2"));
+const isReference = (value: string) => REFERENCE.test(value) || REFERENCE.test(decode(value));
+
+/** Scheme, host with any sign-in before it, path, query and fragment, each exactly as written. */
+const ADDRESS = /^(\s*([a-z][a-z0-9+.-]+):([\\/]*))([^\\/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/is;
+
+/** An address with any password, secret query value or key-like path part masked. The rest stays as it was written. */
 export function maskUrl(raw: string): { text: string; masked: boolean } {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
+  const [, start = "", scheme = "", slashes = "", authority = "", path = "", query = "", fragment = ""] = ADDRESS.exec(raw) ?? [];
+  if (!start) {
     return looksSecret(raw) ? { text: MASK, masked: true } : { text: raw, masked: false };
   }
-  let masked = false;
-  let text = raw;
-  const hide = (value: string) => {
-    if (value && !REFERENCE.test(value) && !REFERENCE.test(decode(value))) {
-      text = text.split(value).join(MASK);
-      masked = true;
-    }
-  };
-  if (url.password || url.username) {
-    const userinfo = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)@/i.exec(raw)?.[1];
-    hide(userinfo ?? "");
+  const part = (value: string) => (value && !isReference(value) && (looksSecret(value) || looksSecret(decode(value))) ? MASK : value);
+  const pairs = (list: string) =>
+    list.replace(/([^?#&=]+)(?:(=)([^&]*))?/g, (_, name: string, equals = "", value = "") =>
+      equals ? `${name}=${value && isSecretName(decode(name)) && !isReference(value) ? MASK : part(value)}` : part(name),
+    );
+  const at = slashes || /^(?:https?|wss?|ftp)$/i.test(scheme) ? authority.lastIndexOf("@") : -1;
+  if (at < 0 && slashes && path.includes("@") && !URL.canParse(raw.replace(/\$\{[^}]*\}/g, "x"))) {
+    // A password with a slash in it, say: where it ends is a guess, so nothing after the scheme is shown.
+    return { text: `${start}${MASK}`, masked: true };
   }
-  const query = raw.split("#")[0]!.split("?").slice(1).join("?");
-  for (const pair of query.split("&")) {
-    const at = pair.indexOf("=");
-    if (at > 0 && (SECRET_NAME.test(decode(pair.slice(0, at))) || looksSecret(decode(pair.slice(at + 1))))) {
-      hide(pair.slice(at + 1));
-    }
-  }
-  for (const part of url.pathname.split("/")) {
-    if (looksSecret(part)) {
-      hide(part);
-    }
-  }
-  return { text, masked };
+  const signIn = authority.slice(0, Math.max(at, 0));
+  const host = authority.slice(Math.max(at, 0));
+  const text = `${start}${signIn && !isReference(signIn) ? MASK : signIn}${host}${path.replace(/[^\\/]+/g, part)}${pairs(query)}${pairs(fragment)}`;
+  return { text, masked: text !== raw };
 }
 
 function decode(value: string): string {
@@ -105,36 +98,33 @@ function decode(value: string): string {
   }
 }
 
+/** Text a program is given, with what follows a secret's name masked, also when one setting holds another. */
+function maskSetting(text: string, depth = 0): string {
+  if (/^[^=]+=*$/.test(text) && looksSecret(text)) {
+    return MASK;
+  }
+  // `Authorization: Bearer x` carries its secret after the name, but `https://...` is an address.
+  const header = /^((?:-H)?([A-Za-z][A-Za-z0-9-]*):\s*)(?!\/\/)(.+)$/.exec(text);
+  const setting = header ?? /^((-{0,2}[A-Za-z][A-Za-z0-9_.-]*)=)(.*)$/s.exec(text);
+  if (setting) {
+    const [, start = "", name = "", value = ""] = setting;
+    if (!value || REFERENCE.test(value)) {
+      return text;
+    }
+    return `${start}${isSecretName(name) || looksSecret(value) || depth > 3 ? MASK : maskSetting(value, depth + 1)}`;
+  }
+  // A whole command or a piece of JSON is read as text. Its words have no spaces or quotes, so this goes one level deep.
+  return /[\s"'`]/.test(text) ? maskText(text) : maskUrl(text).text;
+}
+
 /** A server's arguments with keys, tokens and passwords masked. */
 export function maskArgs(args: string[]): McpArg[] {
   let nextIsSecret = false;
   return args.map((arg) => {
     const secret = nextIsSecret && !arg.startsWith("--");
-    nextIsSecret = false;
-    if (secret) {
-      return REFERENCE.test(arg) ? { text: arg, masked: false } : { text: MASK, masked: true };
-    }
-    // `--header "Authorization: Bearer x"` and the like carry their secret after the name.
-    const header = /^([A-Za-z][A-Za-z0-9-]*):\s*(.+)$/.exec(arg);
-    if (header && !/^\/\//.test(header[2]!) && (SECRET_NAME.test(header[1]!) || looksSecret(header[2]!))) {
-      return REFERENCE.test(header[2]!) ? { text: arg, masked: false } : { text: `${header[1]}: ${MASK}`, masked: true };
-    }
-    const flag = /^(-{0,2}[A-Za-z][A-Za-z0-9_.-]*)=(.*)$/s.exec(arg);
-    if (flag) {
-      if (REFERENCE.test(flag[2]!) || !flag[2]) {
-        return { text: arg, masked: false };
-      }
-      if (SECRET_NAME.test(flag[1]!) || looksSecret(flag[2]!)) {
-        return { text: `${flag[1]}=${MASK}`, masked: true };
-      }
-      const inner = maskUrl(flag[2]!);
-      return { text: `${flag[1]}=${inner.text}`, masked: inner.masked };
-    }
-    if (/^-{1,2}/.test(arg)) {
-      nextIsSecret = SECRET_NAME.test(arg.replace(/^-+/, ""));
-      return { text: arg, masked: false };
-    }
-    return maskUrl(arg);
+    nextIsSecret = !secret && /^-[^=:\s]*$/.test(arg) && isSecretName(arg.replace(/^-+/, ""));
+    const text = !secret ? maskSetting(arg) : REFERENCE.test(arg) ? arg : MASK;
+    return { text, masked: text !== arg };
   });
 }
 
@@ -164,12 +154,12 @@ function maskValue(value: string): string {
 /** Something Muse wrote about a server, with any key in it masked. */
 export function maskText(text: string): string {
   return text
-    .replace(QUERY_SECRET, (whole, name: string, value: string) => (REFERENCE.test(decode(value)) ? whole : `${name}${MASK}`))
+    .replace(QUERY_SECRET, (whole, name: string, value: string) => (isReference(value) ? whole : `${name}${MASK}`))
     .replace(NAMED_SECRET, (_, name: string, scheme: string, value: string) => `${name}${scheme}${maskValue(value)}`)
     .replace(BEARER, (_, scheme: string, value: string) => `${scheme}${maskValue(value)}`)
     .replace(/[^\s"'`<>()]+/g, (word) => {
       const [, body = "", end = ""] = /^(.*?)([.,;:!?]*)$/s.exec(word) ?? [];
-      return `${maskArgs([body])[0]!.text}${end}`;
+      return `${maskSetting(body)}${end}`;
     });
 }
 

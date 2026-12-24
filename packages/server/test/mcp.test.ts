@@ -53,6 +53,40 @@ describe("masking what Muse prints as it is", () => {
     assert.equal(maskUrl("postgresql://admin:hunter2@localhost/db").text, `postgresql://${MASK}@localhost/db`);
   });
 
+  it("masks a secret inside a setting that is itself a setting", () => {
+    assert.deepEqual(shown(["--header=Authorization: Bearer abc", "--env=API_KEY=abc", "--set=a=b=token=abc", "-HX-Api-Key: abc"]), [
+      `--header=Authorization: ${MASK}`,
+      `--env=API_KEY=${MASK}`,
+      `--set=a=b=token=${MASK}`,
+      `-HX-Api-Key: ${MASK}`,
+    ]);
+    assert.deepEqual(shown(["--header=Authorization: Bearer ${TOKEN}", "--env=MODE=fast", "note: a b", "C:\\tools\\a=b"]), [
+      "--header=Authorization: Bearer ${TOKEN}",
+      "--env=MODE=fast",
+      "note: a b",
+      "C:\\tools\\a=b",
+    ]);
+  });
+
+  it("masks secrets in a whole command or JSON given as one argument", () => {
+    assert.deepEqual(shown(["-c", "server --token abc --port 80", '--config={"apiKey":"abc","port":80}', `${FAKE_KEY}==`]), [
+      "-c",
+      `server --token ${MASK} --port 80`,
+      `--config={"apiKey":"${MASK}","port":80}`,
+      MASK,
+    ]);
+    assert.ok(shown([`${"a=".repeat(50_000)}abc`])[0]!.endsWith(MASK));
+  });
+
+  it("masks only the secret part of an address, wherever else its text appears", () => {
+    assert.equal(maskUrl("https://api.example.com/api?token=api").text, `https://api.example.com/api?token=${MASK}`);
+    assert.equal(maskUrl("https://e:e@example.com/e").text, `https://${MASK}@example.com/e`);
+    assert.equal(maskUrl(`https://example.com/%7A${FAKE_KEY.slice(1)}/mcp`).text, `https://example.com/${MASK}/mcp`);
+    assert.equal(maskUrl("https://${HOST}/mcp?accessToken=abc&team=${TEAM}#access_token=abc").text, `https://\${HOST}/mcp?accessToken=${MASK}&team=\${TEAM}#access_token=${MASK}`);
+    assert.equal(maskUrl("postgres://me:p/w@localhost/db").text, `postgres://${MASK}`);
+    assert.equal(maskUrl("npm:tool@1.2.3").text, "npm:tool@1.2.3");
+  });
+
   it("masks a secret in a message by the name in front of it", () => {
     for (const [said, expected] of [
       ["failed to connect with --password hunter2", `failed to connect with --password ${MASK}`],
