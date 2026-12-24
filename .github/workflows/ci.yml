@@ -4,6 +4,8 @@ on:
   push:
     branches: [prod]
   pull_request:
+  # release.yml runs these jobs before it publishes a desktop build.
+  workflow_call:
 
 # Nothing here pushes or publishes, and npm ci, the tests and the builds run dependency code.
 permissions:
