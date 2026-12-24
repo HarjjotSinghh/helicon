@@ -446,6 +446,33 @@ describe("signing in to a server", () => {
     await assert.rejects(muse.service.login("", null, "remote"), { status: 503 });
   });
 
+  it("stops a waiting sign-in when its server is changed, removed or signed out", async () => {
+    const muse = fakeMuse({ user: remote, [PROJECT_FILE]: JSON.stringify({ mcpServers: { shared: { url: "https://mcp.example.com/mcp" } } }) });
+    const waiting = async (name: string, cwd = "") => {
+      const starting = muse.service.login(cwd, null, name);
+      await tick();
+      muse.logins.at(-1)!.stdout.write(`${authorize("http://127.0.0.1:1/cb")}\n`);
+      return (await starting).id;
+    };
+    const ended = (id: string) => {
+      const { state, message } = muse.service.loginStatus(id);
+      return [state, message];
+    };
+    let id = await waiting("remote");
+    await muse.service.logout("", null, "remote");
+    assert.deepEqual(ended(id), ["failed", "remote was signed out, so this sign-in was stopped."]);
+    id = await waiting("remote");
+    await muse.service.update("", null, "remote", { transport: "http", name: "remote", url: "https://other.example.com/mcp" }, undefined);
+    assert.deepEqual(ended(id), ["failed", "remote was changed, so its sign-in was stopped. Start it again."]);
+    id = await waiting("remote");
+    const elsewhere = await waiting("shared", "/work/app");
+    await muse.service.remove("", null, "remote");
+    assert.deepEqual(ended(id), ["failed", "remote was removed, so its sign-in was stopped."]);
+    assert.equal(ended(elsewhere)[0], "waiting", "another server's sign-in goes on");
+    assert.deepEqual(muse.logins.map((login) => login.killed), [true, true, true, false]);
+    await muse.service.close();
+  });
+
   it("reports why a sign-in could not start or finish", async () => {
     const muse = fakeMuse({ user: remote }, { loginTimeoutMs: 10 });
     const starting = muse.service.login("", null, "remote");

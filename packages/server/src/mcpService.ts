@@ -336,6 +336,8 @@ export class McpService {
     if (row.source !== "user") {
       throw new McpError(400, `${name} comes from this project's .mcp.json. Edit it there.`);
     }
+    // A sign-in for the old address says nothing about the new one.
+    this.stopLogins(place, name, `${name} was changed, so its sign-in was stopped. Start it again.`);
     await this.edit(place, cwd, OWN, [name, input.name], (text) => {
       const previous = readServerEntry(text, name);
       if (!previous) {
@@ -370,6 +372,7 @@ export class McpService {
   async remove(cwd: string, accountId: string | null, name: string): Promise<McpListing> {
     const place = await this.deps.place(cwd, accountId);
     const row = await this.row(place, cwd, name);
+    this.stopLogins(place, name, `${name} was removed, so its sign-in was stopped.`, row.source === "project" ? cwd : null);
     if (row.auth === "logged-in" && !name.startsWith("-")) {
       // The stored sign-in goes with the server. One that will not go is no reason to keep the server.
       await place.muse(["mcp", "logout", name]);
@@ -383,7 +386,9 @@ export class McpService {
   async logout(cwd: string, accountId: string | null, name: string): Promise<McpListing> {
     const place = await this.deps.place(cwd, accountId);
     await this.row(place, cwd, name);
-    const result = await place.muse(["mcp", "logout", ...commandName(name)]);
+    const command = ["mcp", "logout", ...commandName(name)];
+    this.stopLogins(place, name, `${name} was signed out, so this sign-in was stopped.`);
+    const result = await place.muse(command);
     if (result.exitCode !== 0) {
       throw new McpError(502, failure(result, `Muse Code could not sign out of ${name}.`));
     }
@@ -464,11 +469,7 @@ export class McpService {
       throw new McpError(400, `${name} runs as a command, so there is nothing to sign in to.`);
     }
     commandName(name);
-    for (const other of this.logins.values()) {
-      if (other.state === "waiting" && other.name === name && other.place.key === place.key) {
-        this.cancelLogin(other.id);
-      }
-    }
+    this.stopLogins(place, name);
     if (this.closed) {
       throw new McpError(503, "Helicon is closing.");
     }
@@ -553,11 +554,20 @@ export class McpService {
     return view(login);
   }
 
-  cancelLogin(id: string): void {
+  cancelLogin(id: string, reason = "The sign-in was cancelled."): void {
     const login = this.logins.get(id);
     if (login?.state === "waiting") {
-      login.settle("failed", "The sign-in was cancelled.");
+      login.settle("failed", reason);
       login.child.kill();
+    }
+  }
+
+  /** Stops the sign-ins still waiting for a server, in one project or, without `cwd`, everywhere its sign-in is used. */
+  private stopLogins(place: McpPlace, name: string, reason?: string, cwd: string | null = null): void {
+    for (const login of this.logins.values()) {
+      if (login.name === name && login.place.key === place.key && (cwd === null || login.cwd === cwd)) {
+        this.cancelLogin(login.id, reason);
+      }
     }
   }
 
