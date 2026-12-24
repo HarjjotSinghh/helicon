@@ -237,6 +237,23 @@ describe("checking which servers start", () => {
     assert.equal(changed.check!.statuses["good"], undefined);
   });
 
+  it("does not keep what a check found out about a server that changed meanwhile", async () => {
+    const probe = probing([], { count: 0 }, { on: false });
+    let start = () => {};
+    const waiting = new Promise<void>((done) => (start = done));
+    const muse = fakeMuse(
+      { user: settings({ good: { command: "g" } }) },
+      { probe: async (...args) => waiting.then(() => probe(...args)) },
+    );
+    const checking = muse.service.check("/work/app", null);
+    await tick();
+    await muse.service.setEnabled("", null, "good", false);
+    start();
+    assert.equal(Object.hasOwn((await checking).statuses, "good"), false);
+    assert.equal(Object.hasOwn((await muse.service.list("/work/app", null)).check!.statuses, "good"), false);
+    assert.equal((await muse.service.check("/work/app", null)).statuses["good"]!.state, "ready");
+  });
+
   it("uses an empty folder of its own without a project, and removes it", async () => {
     const cwds: { cwd: string; trusted: boolean }[] = [];
     const muse = fakeMuse({}, { probe: probing(cwds, { count: 0 }) });

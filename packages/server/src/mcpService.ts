@@ -171,7 +171,8 @@ function lastLine(output: string): string | null {
 
 export class McpService {
   private readonly checks = new Map<string, McpCheck>();
-  private readonly checking = new Map<string, Promise<McpCheck>>();
+  /** Checks under way, with the servers that changed since each began: what it finds out about those is out of date. */
+  private readonly checking = new Map<string, { work: Promise<McpCheck>; outdated: Set<string> }>();
   private readonly probes = new Set<McpProbe>();
   private readonly logins = new Map<string, Login>();
   /** Writes to one Muse's settings wait for each other. */
@@ -257,11 +258,12 @@ export class McpService {
   private forget(place: McpPlace, names: string[]): void {
     for (const [key, check] of this.checks) {
       if (key.startsWith(`${place.key}\n`)) {
-        const statuses = { ...check.statuses };
-        for (const name of names) {
-          delete statuses[name];
-        }
-        this.checks.set(key, { ...check, statuses });
+        this.checks.set(key, without(check, names));
+      }
+    }
+    for (const [key, { outdated }] of this.checking) {
+      if (key.startsWith(`${place.key}\n`)) {
+        names.forEach((name) => outdated.add(name));
       }
     }
   }
@@ -361,19 +363,21 @@ export class McpService {
     const key = checkKey(place, cwd);
     const running = this.checking.get(key);
     if (running) {
-      return running;
+      return running.work;
     }
+    const outdated = new Set<string>();
     const work = this.runCheck(cwd, accountId)
       .catch((error: unknown): McpCheck => {
         const message = maskText(error instanceof Error ? error.message : String(error));
         return { at: Date.now(), untrusted: false, statuses: {}, ...this.checks.get(key), error: message };
       })
-      .then((check) => {
+      .then((found) => {
+        const check = without(found, outdated);
         this.checks.set(key, check);
         return check;
       })
       .finally(() => this.checking.delete(key));
-    this.checking.set(key, work);
+    this.checking.set(key, { work, outdated });
     return work;
   }
 
@@ -522,13 +526,22 @@ export class McpService {
       this.cancelLogin(id);
     }
     await Promise.all([...this.probes].map((probe) => probe.close().catch(() => undefined)));
-    await Promise.all([...this.checking.values()].map((check) => check.catch(() => undefined)));
+    await Promise.all([...this.checking.values()].map(({ work }) => work.catch(() => undefined)));
   }
 }
 
 function view(login: Login): McpLoginView {
   const { id, name, state, url, paste, message } = login;
   return { id, name, state, url, paste, message };
+}
+
+/** A check with nothing in it about these servers. */
+function without(check: McpCheck, names: Iterable<string>): McpCheck {
+  const statuses = { ...check.statuses };
+  for (const name of names) {
+    delete statuses[name];
+  }
+  return { ...check, statuses };
 }
 
 function checkKey(place: McpPlace, cwd: string): string {
