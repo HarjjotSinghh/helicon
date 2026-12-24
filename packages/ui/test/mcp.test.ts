@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { HeliconError, type HeliconClient } from "../src/client.js";
 import { hashToRoute, routeToHash } from "../src/model/controller.js";
 import {
+  draftArg,
   draftOfFound,
   draftOfServer,
   draftValue,
@@ -126,9 +127,12 @@ describe("the MCP server form", () => {
   it("splits a pasted command line", () => {
     assert.deepEqual(splitCommandLine(`npx -y 'a b' "c \\"d\\"" ''`), ["npx", "-y", "a b", 'c "d"', ""]);
     assert.equal(splitCommandLine("npx 'open"), null);
+    assert.deepEqual(splitCommandLine("run my\\ folder C:\\tools\\mcp.exe"), ["run", "my folder", "C:\\tools\\mcp.exe"]);
     const split = withSplitCommand({ ...emptyMcpDraft(), command: "npx -y @scope/server" });
     assert.equal(split.command, "npx");
     assert.deepEqual(split.args.map((arg) => arg.text), ["-y", "@scope/server"]);
+    const blank = withSplitCommand({ ...emptyMcpDraft(), command: "run --prefix '' go" });
+    assert.deepEqual(mcpInputOf({ ...blank, args: [...blank.args, draftArg()] }).args, ["--prefix", "", "go"]);
   });
 
   it("leaves a path with spaces and a command that has arguments as they are", () => {

@@ -128,6 +128,8 @@ export interface McpDraftArg {
   id: number;
   text: string;
   saved: { index: number; hint: string } | null;
+  /** Empty on purpose, as `''` in a pasted command line, unlike a row nobody has filled in. */
+  empty: boolean;
 }
 
 export interface McpDraftValue {
@@ -153,7 +155,7 @@ export interface McpDraft {
 let rowId = 0;
 const nextId = () => ++rowId;
 
-export const draftArg = (text = ""): McpDraftArg => ({ id: nextId(), text, saved: null });
+export const draftArg = (text = ""): McpDraftArg => ({ id: nextId(), text, saved: null, empty: false });
 export const draftValue = (name = "", text = ""): McpDraftValue => ({ id: nextId(), name, text, saved: null });
 
 export function emptyMcpDraft(): McpDraft {
@@ -162,7 +164,7 @@ export function emptyMcpDraft(): McpDraft {
 
 // An argument can be empty on purpose, so one that is stays where it is too.
 const draftArgs = (args: McpArg[]): McpDraftArg[] =>
-  args.map((arg, index) => ({ id: nextId(), text: arg.masked ? "" : arg.text, saved: arg.masked || !arg.text ? { index, hint: arg.text || "Empty" } : null }));
+  args.map((arg, index) => ({ id: nextId(), text: arg.masked ? "" : arg.text, saved: arg.masked || !arg.text ? { index, hint: arg.text || "Empty" } : null, empty: false }));
 
 /** The form for a server that is there already. Its variables come by name only, so each keeps its value until retyped. */
 export function draftOfServer(server: McpServer): McpDraft {
@@ -212,6 +214,9 @@ export function splitCommandLine(line: string): string[] | null {
     } else if (c === '"' || c === "'") {
       quote = c;
       word ??= "";
+    } else if (c === "\\" && line[i + 1] === " ") {
+      // Any other backslash is taken for part of a Windows path.
+      word = (word ?? "") + line[++i]!;
     } else if (/\s/.test(c)) {
       if (word !== null) {
         words.push(word);
@@ -237,7 +242,7 @@ export function withSplitCommand(draft: McpDraft): McpDraft {
     return draft;
   }
   const [command, ...args] = splitCommandLine(line) ?? [];
-  return command ? { ...draft, command, args: args.map((text) => draftArg(text)) } : draft;
+  return command ? { ...draft, command, args: args.map((text) => ({ ...draftArg(text), empty: text === "" })) } : draft;
 }
 
 export type McpDraftProblems = Partial<Record<"name" | "command" | "url" | "values", string>>;
@@ -291,7 +296,7 @@ export function mcpInputOf(draft: McpDraft): McpServerInput {
     command: draft.transport === "stdio" ? draft.command.trim() : "",
     args:
       draft.transport === "stdio"
-        ? draft.args.flatMap((arg): McpServerInput["args"] => (arg.text ? [arg.text] : arg.saved ? [{ keep: arg.saved.index }] : []))
+        ? draft.args.flatMap((arg): McpServerInput["args"] => (arg.text || arg.empty ? [arg.text] : arg.saved ? [{ keep: arg.saved.index }] : []))
         : [],
     url: draft.transport === "http" ? draft.url.trim() || (draft.savedUrl ? { keep: true } : "") : "",
     values: rows.flatMap((row) => {

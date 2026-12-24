@@ -205,7 +205,7 @@ function Form(props: { scope: McpScope; target: McpFormTarget; taken: string[]; 
                     autoFocus={arg.id === fresh}
                     aria-label={`Argument ${index + 1}`}
                     value={arg.text}
-                    placeholder={arg.saved?.hint}
+                    placeholder={arg.saved?.hint ?? (arg.empty ? "Empty" : undefined)}
                     onChange={(event) => change({ args: draft.args.map((row) => (row.id === arg.id ? { ...row, text: event.target.value } : row)) })}
                     className={cn(INPUT_CLASS, MONO, "min-w-0 flex-1")}
                   />
