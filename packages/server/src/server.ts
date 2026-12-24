@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rm, stat, type FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join, normalize, posix, resolve, sep, win32 } from "node:path";
 import type { Readable } from "node:stream";
@@ -54,11 +54,15 @@ import {
   discoveredProjectRoot,
   isSshCwd,
   listSshDirectory,
+  REMOTE_SCRIPT_COMMAND,
   needsSshHome,
   normalizeSshCwd,
   parseSshProject,
   readSshHome,
   resolveSshPath,
+  shellQuote,
+  sshArgv,
+  sshFailure,
   sshDirectoryListing,
   sshServeArgs,
   type SshRunFn,
@@ -75,6 +79,18 @@ import {
   type TailEvent,
   type ViewTailTiming,
 } from "./viewTail.js";
+import { McpInputError } from "./mcp.js";
+import {
+  defaultMcpLoginSpawn,
+  defaultRun,
+  directPlace,
+  shellPlace,
+  type McpLoginSpawn,
+  type McpPlace,
+  type RunFn,
+} from "./mcpPlace.js";
+import { McpError, McpService, type McpProbe } from "./mcpService.js";
+import { HostActivity } from "./hostActivity.js";
 import { AoniaError, createAonia, parseLoginOutput, type Aonia, type Profile } from "@harjjotsinghh/aonia";
 
 export const HELICON_VERSION = "0.23.9";
@@ -94,6 +110,9 @@ export interface SessionNotifyStats {
 
 /** How many sessions keep notification stats. Oldest are dropped first; this is a debugging aid. */
 const NOTIFY_STATS_LIMIT = 200;
+
+/** How long a host must have had nothing to do before new MCP settings replace it. */
+const HOST_QUIET_MS = 2000;
 
 export interface HostHandle {
   start(version: string): Promise<unknown>;
@@ -193,6 +212,12 @@ export interface ServerOptions {
   shellRunner?: ShellRunner;
   /** Spawns `muse login` for the device-code route; a thin wrapper over `node:child_process` spawn by default. */
   loginSpawn?: LoginSpawn;
+  /** Runs `muse mcp` and the shells that reach WSL; the real process runner by default. */
+  mcpRun?: RunFn;
+  /** Spawns `muse mcp login`; a real process by default. */
+  mcpLoginSpawn?: McpLoginSpawn;
+  /** How long a host must have had nothing to do before new MCP settings replace it. */
+  hostQuietMs?: number;
 }
 
 interface ManagedHost {
@@ -203,6 +228,17 @@ interface ManagedHost {
   manager: SessionManager;
   serverVersion: string | null;
   startedAt: string;
+  activity: HostActivity;
+  /** Which Muse installation's MCP settings it started with. */
+  mcpKey: string;
+  /** Those settings changed since: it takes on no more threads and closes once nothing runs on it. */
+  stale: boolean;
+}
+
+/** One change to MCP settings. `cwd` is set when only that project's hosts are affected. */
+interface McpChange {
+  mcpKey: string;
+  cwd: string | null;
 }
 
 /** What the server knows about a session's live run, derived from the MSP view stream. */
@@ -489,7 +525,10 @@ function errorInfo(error: unknown): { status: number; message: string; kind: str
   if (error instanceof PathError) {
     return { status: 400, message, kind: null };
   }
-  if (error instanceof SshError) {
+  if (error instanceof McpInputError) {
+    return { status: 400, message, kind: null };
+  }
+  if (error instanceof SshError || error instanceof McpError) {
     return { status: error.status, message, kind: null };
   }
   if (error instanceof FileError) {
@@ -505,6 +544,11 @@ function errorInfo(error: unknown): { status: number; message: string; kind: str
     return { status: 409, message, kind };
   }
   return { status: 500, message, kind: null };
+}
+
+/** Whether Muse refused because the session is not open there, so nothing it was asked for has started. */
+function isUnloaded(kind: string | null): boolean {
+  return kind === "sessionNotLoaded" || kind === "sessionStreamMismatch" || kind === "sessionNotFound";
 }
 
 function stripSource(params: Record<string, unknown>): Record<string, unknown> {
@@ -851,9 +895,18 @@ export class HeliconServer {
       hostFactory: HostFactory;
       exec: ExecFn;
       loginSpawn: LoginSpawn;
+      mcpRun: RunFn;
+      mcpLoginSpawn: McpLoginSpawn;
+      hostQuietMs: number;
     };
   /** `muse login` children in flight, keyed by account id; a reopened modal kills and replaces the old one. */
   private readonly loginChildren = new Map<string, LoginChild>();
+  private readonly mcp: McpService;
+  /** Runs while a host waits to be replaced for new MCP settings. */
+  private staleTimer: NodeJS.Timeout | null = null;
+  private replacedHosts = 0;
+  /** Every change to MCP settings, for the hosts that were starting when it was made. */
+  private readonly mcpChanges: McpChange[] = [];
 
   constructor(options: ServerOptions = {}) {
     this.options = {
@@ -876,7 +929,16 @@ export class HeliconServer {
       sshRun: options.sshRun ?? defaultSshRun,
       shellRunner: options.shellRunner ?? ((command, args) => runCapture(command, args, undefined, SHELL_TIMEOUT_MS)),
       loginSpawn: options.loginSpawn ?? defaultLoginSpawn,
+      mcpRun: options.mcpRun ?? defaultRun,
+      mcpLoginSpawn: options.mcpLoginSpawn ?? defaultMcpLoginSpawn,
+      hostQuietMs: options.hostQuietMs ?? HOST_QUIET_MS,
     };
+    this.mcp = new McpService({
+      place: (cwd, accountId) => this.mcpPlace(cwd, accountId),
+      probe: (cwd, accountId, trusted) => this.mcpProbe(cwd, accountId, trusted),
+      changed: (place, cwd) => this.mcpChanged(place.key, cwd),
+      agents: { home: this.options.home, env: process.env },
+    });
     this.opener = options.opener ?? defaultOpener(this.options.platform);
     this.tail = new ViewTail(
       {
@@ -937,7 +999,10 @@ export class HeliconServer {
       clearInterval(this.settleTimer);
       this.settleTimer = null;
     }
+    clearInterval(this.staleTimer ?? undefined);
+    this.staleTimer = null;
     this.tail.stop();
+    await this.mcp.close();
     this.fileIndex.close();
     this.titleQueue.length = 0;
     for (const sink of [...this.sinks]) {
@@ -1692,6 +1757,9 @@ export class HeliconServer {
       this.json(res, 200, { ok: true });
       return true;
     }
+    if (path.startsWith("/api/mcp/")) {
+      return this.mcpApi(method, path.slice("/api/mcp/".length), url, req, res);
+    }
     if (method === "GET" && path === "/api/accounts") {
       this.json(res, 200, { accounts: await this.accountList() });
       return true;
@@ -1827,18 +1895,31 @@ export class HeliconServer {
       if (effort !== undefined && effort !== null && !isReasoningEffort(effort)) {
         throw new HttpError(400, "Unknown reasoningEffort.");
       }
-      const manager = await this.managerForSession(sessionId);
       if (typeof effort === "string") {
-        await this.applyEffort(manager, sessionId, effort);
+        // First, because a thread that is not loaded is refused here and sent again, which would write its files twice.
+        await this.applyEffort(await this.managerForSession(sessionId), sessionId, effort);
       }
       const prepared = await this.prepareAttachments(this.store.findSession(sessionId)?.cwd ?? "", files);
-      this.wake(sessionId);
-      const ack = await manager.sendTurn(sessionId, prepared.prompt(text), {
-        displayText: str(body["displayText"]) ?? undefined,
-        ifBusy: typeof ifBusy === "string" ? ifBusy : undefined,
-        reasoningEffort: typeof effort === "string" ? effort : undefined,
-        images: prepared.images,
+      // Chosen after the files: a host with older MCP settings may close while large ones are written.
+      const manager = await this.managerForSession(sessionId).catch(async (error) => {
+        await prepared.discard();
+        throw error;
       });
+      this.wake(sessionId);
+      const ack = await manager
+        .sendTurn(sessionId, prepared.prompt(text), {
+          displayText: str(body["displayText"]) ?? undefined,
+          ifBusy: typeof ifBusy === "string" ? ifBusy : undefined,
+          reasoningEffort: typeof effort === "string" ? effort : undefined,
+          images: prepared.images,
+        })
+        .catch(async (error) => {
+          // Only when Muse surely did not take the turn: after a lost answer it may be reading the files.
+          if (isUnloaded(errorInfo(error).kind)) {
+            await prepared.discard();
+          }
+          throw error;
+        });
       // The saved attachments go back with the ack: the open thread shows them without waiting for a reload.
       const saved = prepared.files.map((file, index) =>
         this.attachmentView(
@@ -2677,14 +2758,17 @@ export class HeliconServer {
   private async prepareAttachments(
     cwd: string,
     raw: unknown[],
-  ): Promise<{ images: TurnImage[]; files: PreparedAttachment[]; prompt: (text: string) => string }> {
+  ): Promise<{ images: TurnImage[]; files: PreparedAttachment[]; prompt: (text: string) => string; discard: () => Promise<void> }> {
     const mentions: string[] = [];
+    const paths: string[] = [];
     const images: TurnImage[] = [];
     const files: PreparedAttachment[] = [];
     if (raw.length > MAX_ATTACHMENTS) {
       throw new HttpError(400, `A message takes at most ${MAX_ATTACHMENTS} files.`);
     }
-    for (const entry of raw) {
+    // For a turn that never started: sending it again writes its files again.
+    const discard = async () => void (await Promise.allSettled(paths.map((path) => rm(path, { force: true }))));
+    const prepare = async (entry: unknown) => {
       const record = asRecord(entry);
       const base64 = record ? str(record["base64"]) : null;
       const mediaType = record ? str(record["mediaType"]) : null;
@@ -2708,7 +2792,7 @@ export class HeliconServer {
           ...(width !== null && height !== null ? { width, height } : {}),
         });
         files.push({ name, mediaType, kind: "image", width, height, bytes });
-        continue;
+        return;
       }
       if (!cwd) {
         throw new HttpError(400, `${name} needs a workspace to land in.`);
@@ -2717,36 +2801,57 @@ export class HeliconServer {
         throw new HttpError(400, `${name} cannot land in an SSH project in this version. Images can still be attached.`);
       }
       const written = await this.writeIntoWorkspace(cwd, name, bytes);
-      mentions.push(`@${[...ATTACHMENT_DIR, written].join("/")}`);
-      files.push({ name: written, mediaType, kind: "file", width, height, bytes });
+      mentions.push(`@${[...ATTACHMENT_DIR, written.name].join("/")}`);
+      paths.push(written.path);
+      files.push({ name: written.name, mediaType, kind: "file", width, height, bytes });
+    };
+    try {
+      for (const entry of raw) {
+        await prepare(entry);
+      }
+    } catch (error) {
+      await discard();
+      throw error;
     }
     return {
       images,
       files,
       prompt: (text: string) => [text, ...mentions].filter((part) => part.length > 0).join("\n\n"),
+      discard,
     };
   }
 
   /** Writes an attached file into the workspace, keeping its name unless one is already taken. */
-  private async writeIntoWorkspace(cwd: string, name: string, bytes: Buffer): Promise<string> {
+  private async writeIntoWorkspace(cwd: string, name: string, bytes: Buffer): Promise<{ name: string; path: string }> {
     const directory = join(await this.localRootFor(cwd), ...ATTACHMENT_DIR);
     await mkdir(directory, { recursive: true });
     const dot = name.lastIndexOf(".");
     const stem = dot > 0 ? name.slice(0, dot) : name;
     const suffix = dot > 0 ? name.slice(dot) : "";
-    let candidate = name;
-    for (let attempt = 0; attempt < 50; attempt += 1) {
-      const taken = await stat(join(directory, candidate)).then(
-        () => true,
-        () => false,
-      );
-      if (!taken) {
-        break;
+    for (let copy = 1; ; copy += 1) {
+      const candidate = copy === 1 ? name : `${stem}-${copy}${suffix}`;
+      const path = join(directory, candidate);
+      let file: FileHandle;
+      try {
+        // Never over a file that is there: another message sent at the same moment may own it, and its turn may be reading it.
+        file = await open(path, "wx");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+          throw error;
+        }
+        continue;
       }
-      candidate = `${stem}-${attempt + 2}${suffix}`;
+      try {
+        await file.writeFile(bytes);
+        await file.close();
+      } catch (error) {
+        // A full disk can stop it halfway. This message made the file, so it takes the part that was written with it.
+        await file.close().catch(() => {});
+        await rm(path, { force: true }).catch(() => {});
+        throw error;
+      }
+      return { name: candidate, path };
     }
-    await writeFile(join(directory, candidate), bytes);
-    return candidate;
   }
 
   /**
@@ -2948,7 +3053,12 @@ export class HeliconServer {
     // A goal change can land while this load is in flight; history must not then write the older goal back.
     const goalSeqAtStart = this.liveFor(sessionId).goalSeq;
     const found = this.store.findSession(sessionId);
-    const host = await this.hostFor(found?.cwd ?? "", found?.session.accountId ?? null);
+    const holder = this.hosts.get(this.sessionHosts.get(sessionId) ?? "");
+    if (holder?.stale && this.hostIdle(holder)) {
+      this.retireHost(holder);
+    }
+    // Until a host with older MCP settings closes, no other host can load the threads it holds.
+    const host = holder?.stale && this.hosts.has(holder.key) ? holder : await this.hostFor(found?.cwd ?? "", found?.session.accountId ?? null);
     const manager = host.manager;
     let readOnly = false;
     let readOnlyReason: string | null = null;
@@ -3339,32 +3449,45 @@ export class HeliconServer {
       // The login inside WSL always applies, as on an SSH host.
       accountId = null;
     }
-    // A flip's restart runs past its PATCH response. Wait it out so a new session never
-    // starts on a host with the previous posture. Starts never wait for the chain, so this
-    // cannot deadlock against the restart awaiting them.
-    await this.restartChain;
     const key = this.hostKey(cwd, accountId);
-    const existing = this.hosts.get(key);
+    let existing = this.hosts.get(key);
+    do {
+      if (existing?.stale) {
+        this.replaceHost(existing);
+      }
+      // A flip's restart runs past its PATCH response. Wait it out so a new session never
+      // starts on a host with the previous posture. Starts never wait for the chain, so this
+      // cannot deadlock against the restart awaiting them.
+      await this.restartChain;
+      existing = this.hosts.get(key);
+    } while (existing?.stale);
     if (existing) {
+      existing.activity.touch();
       return existing;
     }
     const pending = this.starting.get(key);
     if (pending) {
-      return pending;
+      const host = await pending;
+      // The MCP settings changed while it started, so it may have the old ones.
+      return host.stale ? this.hostFor(cwd, accountId) : host;
     }
     if (this.closed) {
       throw new HttpError(503, "Helicon is shutting down.");
     }
     const startup = this.spawnHost(key, cwd, accountId);
     this.starting.set(key, startup);
+    let host: ManagedHost;
     try {
-      return await startup;
+      host = await startup;
     } finally {
       this.starting.delete(key);
     }
+    return host.stale ? this.hostFor(cwd, accountId) : host;
   }
 
   private async spawnHost(key: string, cwd: string, accountId: string | null): Promise<ManagedHost> {
+    const settled = this.mcpChanges.length;
+    const mcpKey = await this.mcpKey(cwd, accountId);
     let target = await this.serveTargetFor(cwd, accountId);
     let handle = this.options.hostFactory(target);
     let started: { fingerprintWarning?: unknown; initializeResult?: unknown } | null;
@@ -3395,8 +3518,8 @@ export class HeliconServer {
     }
     this.lastHostError = null;
     this.fingerprints.set(key, started?.fingerprintWarning ?? null);
-    const manager = new SessionManager(handle.connection);
-    manager.onNotification((notification) => this.forward(key, notification));
+    const activity = new HostActivity(handle.connection);
+    const manager = new SessionManager(activity.connection);
     // A frame the SDK refuses never becomes a notification, so without this it is indistinguishable
     // from the backend having nothing to send (#42, H3).
     const reportsProtocolErrors = manager.onProtocolError((error) => {
@@ -3416,9 +3539,17 @@ export class HeliconServer {
       manager,
       serverVersion: serverInfo ? str(serverInfo["version"]) : null,
       startedAt: nowIso(),
+      activity,
+      mcpKey,
+      stale: false,
     };
+    manager.onNotification((notification) => this.forward(managed.key, notification));
     handle.onExit?.((exit) => this.hostExited(managed, exit));
     this.hosts.set(key, managed);
+    // It may have read the MCP settings before a change made while it started.
+    for (const change of this.mcpChanges.slice(settled)) {
+      this.markStale(managed, change);
+    }
     return managed;
   }
 
@@ -3487,6 +3618,248 @@ export class HeliconServer {
       this.forgetHost(managed, message);
       this.emit("helicon", { type: "host", key: managed.key, state: "restarted", message });
     }
+  }
+
+  /**
+   * Marks the hosts that started with older MCP settings, and replaces each once nothing runs on it. A project's own
+   * servers are the same whichever account a thread uses, so `cwd` stands for every host of that project.
+   */
+  private mcpChanged(mcpKey: string, cwd: string | null): void {
+    const change = { mcpKey, cwd };
+    this.mcpChanges.push(change);
+    for (const managed of this.hosts.values()) {
+      this.markStale(managed, change);
+    }
+  }
+
+  private markStale(managed: ManagedHost, { mcpKey, cwd }: McpChange): void {
+    if (cwd === null ? managed.mcpKey === mcpKey : this.hostKey(cwd, managed.accountId) === managed.key) {
+      managed.stale = true;
+      this.staleTimer ??= setInterval(() => this.retireStaleHosts(), Math.min(1000, this.options.hostQuietMs)).unref();
+    }
+  }
+
+  private retireStaleHosts(): void {
+    const stale = [...this.hosts.values()].filter((managed) => managed.stale);
+    if (!stale.length) {
+      clearInterval(this.staleTimer ?? undefined);
+      this.staleTimer = null;
+    }
+    for (const managed of stale) {
+      if (this.hostIdle(managed)) {
+        this.retireHost(managed);
+      }
+    }
+  }
+
+  /** Nothing asked of it lately, and none of its threads is working or waiting for an answer. */
+  private hostIdle(managed: ManagedHost): boolean {
+    if (!managed.activity.quietFor(this.options.hostQuietMs)) {
+      return false;
+    }
+    for (const [sessionId, key] of this.sessionHosts) {
+      const live = key === managed.key ? this.live.get(sessionId) : undefined;
+      if (
+        live &&
+        (live.activeTurnId || live.pendingApprovals.size || live.pendingInputs.size || live.monitors.size || backgroundCount(live.background) > 0)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Makes room for a host with the current MCP settings: an idle host closes, a busy one finishes what it holds beside the new one. */
+  private replaceHost(managed: ManagedHost): void {
+    if (this.hostIdle(managed)) {
+      this.retireHost(managed);
+      return;
+    }
+    const previous = managed.key;
+    this.hosts.delete(previous);
+    managed.key = `${previous}::replaced-${++this.replacedHosts}`;
+    this.hosts.set(managed.key, managed);
+    for (const [sessionId, key] of this.sessionHosts) {
+      if (key === previous) {
+        this.sessionHosts.set(sessionId, managed.key);
+      }
+    }
+  }
+
+  /** Lets an idle host go. Its threads start the next one on their next use, which waits for this one to close. */
+  private retireHost(managed: ManagedHost): void {
+    this.forgetHost(managed, "The Muse host restarted to apply new MCP servers.");
+    const closed = Promise.resolve(managed.handle.close()).catch(() => undefined);
+    this.restartChain = Promise.all([this.restartChain, closed]).then(() => undefined);
+    this.log(`host ${managed.key} closed to apply new MCP servers`);
+  }
+
+  /** Names the Muse installation and login whose MCP settings a project uses. */
+  private async mcpKey(cwd: string, accountId: string | null): Promise<string> {
+    if (isSshCwd(cwd)) {
+      return `ssh:${parseSshProject(cwd)?.host ?? cwd}`;
+    }
+    return (await this.runtimeFor(cwd)) === "wsl" && this.options.platform === "win32" ? "wsl" : `local:${accountId ?? ""}`;
+  }
+
+  /** Where the MCP settings for a project live, and how to reach them. */
+  private async mcpPlace(cwd: string, accountId: string | null): Promise<McpPlace> {
+    await this.museRuntime();
+    const key = await this.mcpKey(cwd, accountId);
+    const { mcpRun, mcpLoginSpawn, home, platform } = this.options;
+    if (isSshCwd(cwd)) {
+      const parsed = parseSshProject(cwd);
+      if (!parsed) {
+        throw new HttpError(400, "SSH projects look like ssh://host/absolute/path.");
+      }
+      const { host, remotePath } = parsed;
+      return shellPlace({
+        key,
+        label: host,
+        folder: remotePath,
+        muse: ["muse"],
+        sh: (script) => this.options.sshRun(sshArgv(host, REMOTE_SCRIPT_COMMAND), script),
+        unreachable: (result) => sshFailure(host, result, "reach Muse Code on"),
+        spawnLogin: (argv) =>
+          mcpLoginSpawn("ssh", sshArgv(host, `cd ${shellQuote(remotePath)} && exec ${argv.map(shellQuote).join(" ")}`), {}),
+        headless: true,
+      });
+    }
+    const musePath = await this.cliMusePath(cwd);
+    if (key === "wsl") {
+      const distro = await this.wslDistro(cwd);
+      const folder = this.hostPathFor(cwd);
+      const inWsl = (program: string, args: string[]) => planHostCommand({ platform, distro, program, args });
+      return shellPlace({
+        key,
+        label: `WSL${distro ? ` (${distro})` : ""}`,
+        folder,
+        muse: musePath ? [musePath] : ["sh", "-lc", 'exec muse "$@"', "muse"],
+        sh: (script) => {
+          const plan = inWsl("sh", ["-s"]);
+          return mcpRun(plan.command, plan.args, { cwd: home, input: script });
+        },
+        unreachable: () => new HttpError(502, `Could not run Muse Code in WSL${distro ? ` (${distro})` : ""}. Check that the distro starts and the folder exists.`),
+        spawnLogin: (argv) => {
+          const plan = inWsl("sh", ["-c", 'cd "${1:-$HOME}" || exit 1; shift; exec "$@"', "sh", folder, ...argv]);
+          return mcpLoginSpawn(plan.command, plan.args, { cwd: home });
+        },
+        headless: false,
+      });
+    }
+    let env: Record<string, string | undefined> = process.env;
+    if (accountId) {
+      try {
+        env = { ...process.env, ...this.aonia.envFor(await this.aonia.getProfile(accountId)) };
+      } catch (error) {
+        throw new HttpError(400, error instanceof Error ? error.message : `Unknown account "${accountId}".`);
+      }
+    }
+    const runtime = await this.runtimeFor(cwd);
+    const folder = cwd ? this.spawnCwdFor(cwd) : home;
+    if (!(await isDirectory(folder))) {
+      throw new HttpError(409, `The folder ${cwd || home} no longer exists.`);
+    }
+    return directPlace({
+      key,
+      plan: (args) => planMuseCli({ platform, musePath, args, runtime }),
+      cwd: folder,
+      env,
+      settings: join(env["XDG_CONFIG_HOME"] || join(home, ".config"), "muse", "settings.json"),
+      run: mcpRun,
+      spawnLogin: mcpLoginSpawn,
+    });
+  }
+
+  /** A host that starts the MCP servers and nothing else: no model behind it and no session kept. */
+  private async mcpProbe(cwd: string, accountId: string | null, trusted: boolean): Promise<McpProbe> {
+    const login = (await this.routedToWsl(cwd)) ? null : accountId;
+    const trust = trusted && !this.store.getYoloSettings().enabled ? ["--trust-workspace"] : [];
+    const start = async (contributorModeFlag: boolean): Promise<HostHandle> => {
+      const target = await this.serveTargetFor(cwd, login, contributorModeFlag, [...trust, "--no-session-log", "--provider", "echo"]);
+      const handle = this.options.hostFactory({ ...target, experimental: true });
+      await handle.start(HELICON_VERSION);
+      return handle;
+    };
+    const handle = await start(true).catch((error: unknown) => {
+      if (this.closed || !String(error).includes("--contributor-mode")) {
+        throw error;
+      }
+      return start(false);
+    });
+    return {
+      connection: handle.connection,
+      workspaceRoot: this.hostPathFor(cwd),
+      close: async () => {
+        await handle.close();
+      },
+    };
+  }
+
+  private async mcpApi(method: string, path: string, url: URL, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+    const body = method === "GET" ? {} : await this.readBody(req);
+    const cwd = (method === "GET" ? url.searchParams.get("cwd") : str(body["cwd"])) ?? "";
+    if (cwd && !this.store.getProject(cwd)) {
+      // Only as the project is spelled in Helicon, which is also how the hosts to replace are found.
+      throw new HttpError(404, "Unknown project folder.");
+    }
+    const accountId = (method === "GET" ? url.searchParams.get("account") : str(body["account"])) || null;
+    const name = () => {
+      const value = str(body["name"]);
+      if (!value) {
+        throw new HttpError(400, "name is required.");
+      }
+      return value;
+    };
+    const answer = (value: unknown) => {
+      this.json(res, 200, value);
+      return true;
+    };
+    if (path === "servers") {
+      const server = asRecord(body["server"]);
+      if (method === "GET") {
+        return answer(await this.mcp.list(cwd, accountId));
+      }
+      if (method === "POST" && server) {
+        return answer(await this.mcp.add(cwd, accountId, server, asRecord(body["from"])));
+      }
+      if (method === "PATCH" && server) {
+        return answer(await this.mcp.update(cwd, accountId, name(), server, body["revision"]));
+      }
+      if (method === "PATCH" && typeof body["enabled"] === "boolean") {
+        return answer(await this.mcp.setEnabled(cwd, accountId, name(), body["enabled"]));
+      }
+      if (method === "DELETE") {
+        return answer(await this.mcp.remove(cwd, accountId, name()));
+      }
+      if (method === "POST" || method === "PATCH") {
+        throw new HttpError(400, "server is required.");
+      }
+    }
+    if (method === "POST" && path === "check") {
+      return answer(await this.mcp.check(cwd, accountId));
+    }
+    if (method === "GET" && path === "agents") {
+      return answer(await this.mcp.agentServers(cwd, accountId));
+    }
+    if (method === "POST" && path === "logout") {
+      return answer(await this.mcp.logout(cwd, accountId, name()));
+    }
+    if (method === "POST" && path === "login") {
+      return answer(await this.mcp.login(cwd, accountId, name()));
+    }
+    const login = /^login\/([\w-]+)$/.exec(path)?.[1];
+    if (login && method === "GET") {
+      return answer(this.mcp.loginStatus(login));
+    }
+    if (login && method === "POST") {
+      return answer(await this.mcp.finishLogin(login, str(body["url"]) ?? ""));
+    }
+    if (login && method === "DELETE") {
+      this.mcp.cancelLogin(login);
+      return answer({ ok: true });
+    }
+    return false;
   }
 
   private async accountList(): Promise<Record<string, unknown>[]> {
@@ -3584,6 +3957,7 @@ export class HeliconServer {
     cwd: string,
     accountId: string | null = null,
     contributorModeFlag = true,
+    extraArgs: string[] = [],
   ): Promise<ServeTarget> {
     let profileEnv: Record<string, string> | null = null;
     if (accountId) {
@@ -3603,6 +3977,7 @@ export class HeliconServer {
       ...(sandboxDisabled || yoloEnabled ? ["--disable-sandbox"] : []),
       ...(yoloEnabled ? ["--trust-workspace"] : []),
       ...(contributorModeFlag ? CONTRIBUTOR_MODE_OFF : []),
+      ...extraArgs,
     ];
     if (isSshCwd(cwd)) {
       const parsed = parseSshProject(cwd);
@@ -3666,6 +4041,7 @@ export class HeliconServer {
       sandboxDisabled,
       yoloEnabled,
       contributorModeFlag,
+      extraArgs,
     });
     return { command: plan.command, args: plan.args, cwd: plan.cwd };
   }
@@ -4093,7 +4469,7 @@ export class HeliconServer {
       this.effortApplied.set(sessionId, effort);
     } catch (error) {
       const kind = errorInfo(error).kind;
-      if (kind === "sessionNotLoaded" || kind === "sessionStreamMismatch" || kind === "sessionNotFound") {
+      if (isUnloaded(kind)) {
         throw error;
       }
     }

@@ -2,7 +2,7 @@ import { Suspense, useEffect, useRef, useState, type ReactElement } from "react"
 import type { HeliconClient } from "../client.js";
 import { AddProjectDialog } from "../components/sidebar/AddProjectDialog.js";
 import { BootError, BootScreen, NewThread, Onboarding, Welcome } from "../components/home/Home.js";
-import { SettingsPage, UsagePage, WhatsNew } from "./lazy.js";
+import { McpPage, SettingsPage, UsagePage, WhatsNew } from "./lazy.js";
 import { CommandPalette } from "../components/palette/CommandPalette.js";
 import { isTyping } from "../components/requests/Requests.js";
 import { Sidebar } from "../components/sidebar/Sidebar.js";
@@ -125,6 +125,8 @@ function RouteAnnouncer() {
       announce(`Opened thread ${state.sessions[route.sessionId]?.title ?? ""}`.trim());
     } else if (route.kind === "settings") {
       announce("Settings");
+    } else if (route.kind === "mcp") {
+      announce("MCP servers");
     } else if (route.kind === "usage") {
       announce("Usage");
     } else {
@@ -399,6 +401,13 @@ function Main() {
     return (
       <Suspense fallback={null}>
         <SettingsPage />
+      </Suspense>
+    );
+  }
+  if (route.kind === "mcp") {
+    return (
+      <Suspense fallback={null}>
+        <McpPage />
       </Suspense>
     );
   }

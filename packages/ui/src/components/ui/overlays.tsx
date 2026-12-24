@@ -242,6 +242,8 @@ export function Modal(props: {
   hideTitle?: boolean;
   /** No inner padding, for full-bleed content like the command palette. */
   bare?: boolean;
+  /** Puts focus back where it was. A dialog opened from state has no trigger for Radix to return to. */
+  returnFocus?: () => void;
 }) {
   return (
     <RDialog.Root open={props.open} onOpenChange={props.onOpenChange}>
@@ -252,6 +254,7 @@ export function Modal(props: {
             const demo = (event.target as HTMLElement | null)?.closest?.(".helicon-app");
             if (demo && !demo.contains(document.activeElement)) event.preventDefault();
           }}
+          onCloseAutoFocus={props.returnFocus}
           onFocusOutside={(event) => {
             const demo = (event.currentTarget as HTMLElement).closest(".helicon-app");
             if (!demo) return;

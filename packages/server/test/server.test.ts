@@ -1,7 +1,7 @@
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, readFile, realpath, writeFile, type FileHandle } from "node:fs/promises";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1368,9 +1368,69 @@ describe("HeliconServer", () => {
     assert.equal(connection.calls.at(-1)?.params?.["reasoningEffort"], "low");
 
     connection.replies.set("session/setReasoningEffort", new MspTestError("not loaded", "sessionNotLoaded"));
-    const unloaded = await send(base, "/api/turns", { sessionId: "s1", text: "six", reasoningEffort: "medium" });
+    const cwd = await mkdtemp(join(tmpdir(), "helicon-effort-"));
+    await send(base, "/api/sessions", { cwd });
+    const attachments = [{ name: "notes.txt", mediaType: "text/plain", base64: Buffer.from("hi").toString("base64") }];
+    const unloaded = await send(base, "/api/turns", { sessionId: "s1", text: "six", reasoningEffort: "medium", attachments });
     assert.equal(unloaded.status, 409);
     assert.equal(unloaded.json.kind, "sessionNotLoaded", "the UI reloads and retries on this kind");
+    assert.deepEqual(await readdir(cwd), [], "the retry sends the file again, so nothing is written yet");
+    connection.replies.set("session/setReasoningEffort", {});
+    assert.equal((await send(base, "/api/turns", { sessionId: "s1", text: "six", reasoningEffort: "medium", attachments })).status, 200);
+    assert.deepEqual(await readdir(join(cwd, ".helicon", "attachments")), ["notes.txt"]);
+  });
+
+  it("removes a message's files when its turn never started, and keeps them when it may have", async (t) => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    const probe: FactoryProbe = { targets: [], exits: [] };
+    let starts = true;
+    const factory = fakeFactory(connection, probe);
+    const { base } = await start(connection, {
+      hostFactory: (target) => {
+        if (!starts) {
+          throw new Error("muse did not start");
+        }
+        return factory(target);
+      },
+    });
+    const cwd = await mkdtemp(join(tmpdir(), "helicon-files-"));
+    await send(base, "/api/sessions", { cwd });
+    const attachments = [{ name: "notes.txt", mediaType: "text/plain", base64: Buffer.from("hi").toString("base64") }];
+    const turn = () => send(base, "/api/turns", { sessionId: "s1", text: "read it", attachments });
+    const files = () => readdir(join(cwd, ".helicon", "attachments"));
+
+    connection.replies.set("turn/start", new MspTestError("not loaded", "sessionNotLoaded"));
+    assert.equal((await turn()).json.kind, "sessionNotLoaded");
+    assert.deepEqual(await files(), [], "the page loads the thread and sends them again");
+
+    connection.replies.set("turn/start", new Error("the answer was lost"));
+    assert.equal((await turn()).status, 500);
+    assert.deepEqual(await files(), ["notes.txt"], "Muse may be reading it");
+
+    const refused = await send(base, "/api/turns", { sessionId: "s1", text: "read them", attachments: [...attachments, { name: "empty.txt", mediaType: "text/plain", base64: "=" }] });
+    assert.equal(refused.status, 400);
+    assert.deepEqual(await files(), ["notes.txt"], "the one before the refused file goes too");
+
+    connection.replies.set("turn/start", { turnId: "t1", disposition: "started" });
+    const together = await Promise.all([turn(), turn(), turn()]);
+    assert.deepEqual(together.map((sent) => [sent.status, sent.json.turnId]), Array(3).fill([200, "t1"]));
+    assert.deepEqual((await files()).sort(), ["notes-2.txt", "notes-3.txt", "notes-4.txt", "notes.txt"], "messages sent at once share no file");
+
+    const handle = await open(join(cwd, "probe"), "w");
+    const write = t.mock.method(Object.getPrototypeOf(handle) as FileHandle, "writeFile", async () => {
+      throw new Error("no space left on device");
+    });
+    await handle.close();
+    assert.equal((await turn()).status, 500);
+    assert.equal(write.mock.callCount(), 1);
+    write.mock.restore();
+    assert.equal((await files()).length, 4, "a file that was only partly written goes too");
+
+    starts = false;
+    probe.exits[0]!({ code: 1, signal: null });
+    assert.match((await turn()).json.error, /did not start/);
+    assert.equal((await files()).length, 4, "no further copy stays behind");
   });
 
   it("drives goals, subagents, background tasks and workflow children", async () => {
@@ -3366,5 +3426,225 @@ describe("wire helpers", () => {
       await server.close().catch(() => undefined);
       await new Promise<void>((resolve) => blocker.close(() => resolve()));
     }
+  });
+});
+
+describe("MCP servers", () => {
+  /** A `muse mcp` over one settings file, whose servers are listed as they are saved. */
+  async function withMuse(connection = new FakeConnection(), extra: Parameters<typeof start>[1] = {}) {
+    const home = await realpath(await mkdtemp(join(tmpdir(), "helicon-mcp-home-")));
+    const config = join(home, ".config");
+    const project = join(home, "app");
+    await mkdir(join(config, "muse"), { recursive: true });
+    await mkdir(project);
+    const file = join(config, "muse", "settings.json");
+    await writeFile(file, JSON.stringify({ schema_version: 1, theme: "dark", mcpServers: { docs: { command: "docs" } } }));
+    const ran: { args: string[]; cwd?: string }[] = [];
+    const saved = process.env["XDG_CONFIG_HOME"];
+    process.env["XDG_CONFIG_HOME"] = config;
+    after(() => {
+      if (saved === undefined) {
+        delete process.env["XDG_CONFIG_HOME"];
+      } else {
+        process.env["XDG_CONFIG_HOME"] = saved;
+      }
+    });
+    const closed: string[] = [];
+    const probe: FactoryProbe = { targets: [], exits: [] };
+    const factory = fakeFactory(connection, probe);
+    const started = await start(connection, {
+      home,
+      hostQuietMs: 40,
+      hostFactory: (target) => ({
+        ...factory(target),
+        close: async () => {
+          closed.push(target.args.join(" "));
+          return { code: 0, signal: null };
+        },
+      }),
+      mcpRun: async (_command, args, options) => {
+        ran.push({ args, ...(options.cwd ? { cwd: options.cwd } : {}) });
+        const { mcpServers } = JSON.parse(await readFile(file, "utf8")) as { mcpServers: Record<string, Record<string, unknown>> };
+        const list = Object.entries(mcpServers).map(([name, entry]) => ({ name, enabled: true, type: "stdio", source: "user", ...entry }));
+        return { stdout: JSON.stringify({ servers: list }), stderr: "", exitCode: 0, missing: false };
+      },
+      ...extra,
+    });
+    const register = (cwd: string) => (started.server as unknown as { store: { upsertProject(cwd: string): unknown } }).store.upsertProject(cwd);
+    register(project);
+    return { ...started, register, home, project, file, ran, closed, probe };
+  }
+
+  it("lists, adds, turns off and removes servers in Muse's own settings", async () => {
+    const { base, home, project, file, ran } = await withMuse();
+    const listed = await get(base, "/api/mcp/servers");
+    assert.deepEqual([listed.servers.length, listed.where, listed.agents, listed.check], [1, "this computer", true, null]);
+    assert.deepEqual(ran[0], { args: ["mcp", "list", "--user", "--json"], cwd: home });
+    await get(base, `/api/mcp/servers?cwd=${encodeURIComponent(project)}`);
+    assert.deepEqual(ran[1], { args: ["mcp", "list", "--json"], cwd: project });
+
+    const added = await send(base, "/api/mcp/servers", { cwd: "", server: { name: "web", transport: "http", url: "https://mcp.example.com/mcp" } });
+    assert.equal(added.status, 200);
+    const off = await send(base, "/api/mcp/servers", { cwd: "", name: "docs", enabled: false }, "PATCH");
+    assert.equal(off.json.servers.find((server: any) => server.name === "docs").enabled, false);
+    const written = JSON.parse(await readFile(file, "utf8"));
+    assert.deepEqual([written.theme, written.mcpServers.docs.enabled, written.mcpServers.web.url], ["dark", false, "https://mcp.example.com/mcp"]);
+    assert.equal((await send(base, "/api/mcp/servers", { name: "web" }, "DELETE")).json.servers.length, 1);
+  });
+
+  it("answers what it cannot do with a reason", async () => {
+    const { base, home, project, register } = await withMuse();
+    assert.equal((await send(base, "/api/mcp/servers", { server: { name: "", transport: "stdio", command: "x" } })).status, 400);
+    assert.equal((await send(base, "/api/mcp/servers", {})).status, 400);
+    assert.equal((await send(base, "/api/mcp/servers", { name: "gone", enabled: true }, "PATCH")).status, 404);
+    assert.equal((await send(base, "/api/mcp/login", { name: "docs" })).status, 400);
+    assert.equal((await fetch(`${base}/api/mcp/login/nope`)).status, 404);
+    assert.equal((await fetch(`${base}/api/mcp/nope`)).status, 404);
+    register(join(home, "gone"));
+    assert.equal((await fetch(`${base}/api/mcp/servers?cwd=${encodeURIComponent(join(home, "gone"))}`)).status, 409);
+    for (const cwd of [home, `${project}/`, join(project, "..") + "/./app"]) {
+      assert.equal((await send(base, "/api/mcp/servers", { cwd, name: "docs", enabled: false }, "PATCH")).status, 404, cwd);
+    }
+    assert.equal((await fetch(`${base}/api/mcp/servers?account=nobody`)).status, 400);
+  });
+
+  it("checks servers on a host of its own that reaches no model and keeps no session", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "check" } });
+    connection.replies.set("mcpServer/readStartupNotices", { settled: true, notices: [] });
+    connection.replies.set("mcpServer/readInventory", { servers: [{ name: "docs", state: "connected" }] });
+    const { base, project, probe, closed } = await withMuse(connection);
+    const check = await send(base, "/api/mcp/check", { cwd: project });
+    assert.deepEqual([check.json.error, check.json.statuses], [null, { docs: { state: "ready", detail: null } }]);
+    const target = probe.targets[0]!;
+    assert.equal(target.experimental, true);
+    assert.match(target.args.join(" "), /--no-session-log --provider echo$/);
+    assert.ok(!target.args.includes("--trust-workspace"), "a project is not trusted just to look at it");
+    assert.equal(closed.length, 1);
+    await send(base, "/api/mcp/check", {});
+    assert.ok(probe.targets[1]!.args.includes("--trust-workspace"));
+    assert.equal((await get(base, `/api/mcp/servers?cwd=${encodeURIComponent(project)}`)).check.statuses.docs.state, "ready");
+  });
+
+  it("replaces every login's host of a project when the project's own servers change", async () => {
+    const connection = new FakeConnection();
+    let sessions = 0;
+    connection.replies.set("session/start", () => ({ session: { sessionId: `s${++sessions}` } }));
+    const aonia = createAonia({ home: await mkdtemp(join(tmpdir(), "helicon-aonia-")), platform: "linux", musePath: "muse" });
+    await aonia.createProfile("work");
+    const shared: { file: string } = { file: "" };
+    const { base, home, project, closed, probe } = await withMuse(connection, {
+      aonia,
+      mcpRun: async () => {
+        const { mcpServers } = JSON.parse(await readFile(shared.file, "utf8")) as { mcpServers: Record<string, Record<string, unknown>> };
+        const servers = Object.entries(mcpServers).map(([name, entry]) => ({ name, enabled: true, type: "stdio", source: shared.file, ...entry }));
+        return { stdout: JSON.stringify({ servers }), stderr: "", exitCode: 0, missing: false };
+      },
+    });
+    shared.file = join(project, ".mcp.json");
+    await writeFile(shared.file, JSON.stringify({ mcpServers: { docs: { command: "docs" } } }));
+    const other = join(home, "other");
+    await mkdir(other);
+    for (const start of [{ cwd: project, accountId: "work" }, { cwd: project }, { cwd: other }]) {
+      assert.equal((await send(base, "/api/sessions", start)).status, 200);
+    }
+    assert.equal(probe.targets.length, 3);
+    await send(base, "/api/mcp/servers", { cwd: project, name: "docs", enabled: false }, "PATCH");
+    await waitFor(() => closed.length === 2, "both hosts of the project to close");
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(closed.length, 2, "the other project keeps its host");
+  });
+
+  it("replaces a running host for new servers, but not while a turn runs on it", async () => {
+    const connection = new FakeConnection();
+    const { record } = quietSession(connection);
+    const { base, project, probe, closed } = await withMuse(connection);
+    const created = await send(base, "/api/sessions", { cwd: project, text: "hi" });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    record.activeTurnId = "t1";
+    connection.handler!({ method: "turn/started", params: { sessionId: "s1", turnId: "t1" } });
+    await send(base, "/api/mcp/servers", { cwd: project, name: "docs", enabled: false }, "PATCH");
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(closed.length, 0);
+    record.activeTurnId = null;
+    connection.handler!({ method: "turn/completed", params: { sessionId: "s1", turnId: "t1", terminal: "completed" } });
+    await waitFor(() => closed.length === 1, "the idle host to close");
+    assert.equal(probe.targets.length, 1);
+    assert.equal((await send(base, "/api/turns", { sessionId: "s1", text: "again" })).status, 200);
+    assert.equal(probe.targets.length, 2);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(closed.length, 1, "the new host has the new settings and stays");
+  });
+
+  it("starts new threads on a new host while a turn still runs with the old servers", async () => {
+    const connections = [new FakeConnection(), new FakeConnection()];
+    const { record } = quietSession(connections[0]!);
+    connections[1]!.replies.set("session/start", { session: { sessionId: "s2" } });
+    connections[1]!.replies.set("session/resume", { session: { sessionId: "s1", status: "idle", activeTurnId: null } });
+    connections[1]!.replies.set("session/read", { session: { sessionId: "s1", activeTurnId: null } });
+    connections[1]!.replies.set("view/page", { events: [], nextCursor: null });
+    connections[1]!.replies.set("approval/listPending", { approvals: [], userInputs: [] });
+    const closed: number[] = [];
+    let started = 0;
+    const { base, project } = await withMuse(connections[0], {
+      hostFactory: (target) => {
+        const index = started++;
+        return {
+          ...fakeFactory(connections[index]!)(target),
+          close: async () => {
+            closed.push(index);
+            return { code: 0, signal: null };
+          },
+        };
+      },
+    });
+    const resumes = (index: number) => connections[index]!.calls.filter((sent) => sent.method === "session/resume").length;
+    assert.equal((await send(base, "/api/sessions", { cwd: project, text: "hi" })).status, 200);
+    record.activeTurnId = "t1";
+    connections[0]!.handler!({ method: "turn/started", params: { sessionId: "s1", turnId: "t1" } });
+    await send(base, "/api/mcp/servers", { cwd: project, name: "docs", enabled: false }, "PATCH");
+
+    assert.equal((await send(base, "/api/sessions/s1/resume", {})).json.readOnly, false);
+    assert.deepEqual([started, resumes(0)], [1, 1], "opening the running thread stays with the host that holds it");
+    assert.equal((await send(base, "/api/sessions", { cwd: project })).status, 200);
+    assert.equal(started, 2, "the new thread has a host with the new settings");
+    assert.equal((await send(base, "/api/sessions", { cwd: project })).status, 200);
+    assert.equal(started, 2, "and so has the one after it");
+    const held = (await send(base, "/api/sessions/s1/resume", {})).json;
+    assert.equal(held.readOnly, false);
+    assert.deepEqual([resumes(0), resumes(1)], [2, 0], "the host running the thread still answers for it");
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(closed, [], "the running turn is left alone");
+
+    record.activeTurnId = null;
+    connections[0]!.handler!({ method: "turn/completed", params: { sessionId: "s1", turnId: "t1", terminal: "completed" } });
+    await waitFor(() => closed.length === 1, "the old host to close");
+    await send(base, "/api/sessions/s1/resume", {});
+    assert.deepEqual([closed, started, resumes(1)], [[0], 2, 1], "its thread moves to the new host");
+  });
+
+  it("does not start a thread on a host that was still starting when the servers changed", async () => {
+    let started = 0;
+    const gate: { open: () => void } = { open: () => undefined };
+    const connections = [new FakeConnection(), new FakeConnection()];
+    let sessions = 0;
+    for (const connection of connections) {
+      connection.replies.set("session/start", () => ({ session: { sessionId: `s${++sessions}` } }));
+    }
+    const { base, project } = await withMuse(connections[0], {
+      hostFactory: (target) => {
+        const handle = fakeFactory(connections[started]!)(target);
+        return ++started > 1 ? handle : { ...handle, start: () => new Promise((done) => (gate.open = () => done({ initializeResult: {} }))) };
+      },
+    });
+    const before = send(base, "/api/sessions", { cwd: project });
+    await waitFor(() => started === 1, "the first host to start");
+    await send(base, "/api/mcp/servers", { cwd: project, name: "docs", enabled: false }, "PATCH");
+    const later = send(base, "/api/sessions", { cwd: project });
+    await new Promise((r) => setTimeout(r, 50));
+    gate.open();
+    assert.deepEqual([(await before).status, (await later).status, started], [200, 200, 2]);
+    const starts = connections.map(({ calls }) => calls.filter((sent) => sent.method === "session/start").length);
+    assert.deepEqual(starts, [0, 2], "neither thread starts with the old servers");
   });
 });

@@ -201,11 +201,24 @@ class FakeClient implements HeliconClient {
     this.feedSettings = { catchUp: patch.catchUp ?? this.feedSettings.catchUp };
     return { ...this.feedSettings };
   }
-  async setSessionModel() {}
+  models: string[] = [];
+  /** What the next changes to a thread's settings are answered with, one after another. */
+  settingErrors: Error[] = [];
+  async setSessionModel(_sessionId: string, modelId: string) {
+    this.models.push(modelId);
+    const error = this.settingErrors.shift();
+    if (error) {
+      throw error;
+    }
+  }
   approvalModes: { sessionId: string; mode: string }[] = [];
   approvalModeFailFor: Set<string> = new Set();
   async setApprovalMode(sessionId: string, mode: string) {
     this.approvalModes.push({ sessionId, mode });
+    const error = this.settingErrors.shift();
+    if (error) {
+      throw error;
+    }
     if (this.approvalModeFailFor.has(sessionId)) {
       throw new Error(`could not set the approval mode for ${sessionId}`);
     }
@@ -333,6 +346,41 @@ class FakeClient implements HeliconClient {
     this.loginAccountCalls.push(id);
     return this.loginAccountResult;
   }
+  private readonly noServers = { servers: [], where: "this computer", agents: true, check: null };
+  async listMcpServers() {
+    return this.noServers;
+  }
+  async addMcpServer() {
+    return this.noServers;
+  }
+  async updateMcpServer() {
+    return this.noServers;
+  }
+  async setMcpServerEnabled() {
+    return this.noServers;
+  }
+  async removeMcpServer() {
+    return this.noServers;
+  }
+  async logoutMcpServer() {
+    return this.noServers;
+  }
+  async checkMcpServers() {
+    return { at: 0, untrusted: false, error: null, statuses: {} };
+  }
+  async listAgentMcpServers() {
+    return { servers: [], failed: [] };
+  }
+  async startMcpLogin(): Promise<never> {
+    throw new Error("no MCP servers here");
+  }
+  async mcpLogin(): Promise<never> {
+    throw new Error("no MCP servers here");
+  }
+  async finishMcpLogin(): Promise<never> {
+    throw new Error("no MCP servers here");
+  }
+  async cancelMcpLogin() {}
   writes: { path: string; content: string; baseMtimeMs: number | null }[] = [];
   writeError: Error | null = null;
   async listFiles(_cwd: string, path: string) {
@@ -928,6 +976,193 @@ describe("HeliconController", () => {
     await controller.setYoloEnabled(false);
     await flushMicrotasks();
     assert.match(controller.store.get().toasts.at(-1)?.detail ?? "", /^2 threads kept full access\.$/);
+    stop();
+  });
+
+  it("loads a thread its restarted Muse does not have open, then changes its model and permissions", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    const meta = () => controller.store.get().threads["s1"]!.fold.meta;
+    const notLoaded = () => new HeliconError("not loaded", 409, "sessionNotLoaded");
+    client.settingErrors = [notLoaded()];
+    await controller.setModel("other-model");
+    assert.deepEqual(client.models, ["other-model", "other-model"]);
+    assert.equal(meta().modelId, "other-model");
+    assert.deepEqual(controller.store.get().toasts, []);
+
+    client.settingErrors = [notLoaded(), notLoaded()];
+    await controller.setModel("third-model");
+    assert.equal(client.models.length, 4);
+    assert.equal(meta().modelId, "other-model");
+    assert.equal(controller.store.get().toasts.at(-1)?.title, "Could not switch models");
+
+    client.settingErrors = [notLoaded()];
+    await controller.setMode("promptUnmatched");
+    assert.deepEqual(client.approvalModes.map(({ mode }) => mode), ["promptUnmatched", "promptUnmatched"]);
+    assert.equal(meta().approvalMode, "promptUnmatched");
+    stop();
+  });
+
+  it("ends on the newest model when an earlier choice still had to load the thread", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    client.settingErrors = [new HeliconError("not loaded", 409, "sessionNotLoaded")];
+    const both = [controller.setModel("first-choice"), controller.setModel("second-choice")];
+    assert.deepEqual(client.models, ["first-choice", "second-choice"], "a newer choice does not wait for an older one");
+    await Promise.all(both);
+    assert.equal(client.models.at(-1), "second-choice");
+    assert.equal(controller.store.get().threads["s1"]!.fold.meta.modelId, "second-choice");
+    stop();
+  });
+
+  it("goes back to the model Muse last accepted when two changes in a row fail", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    const model = () => controller.store.get().threads["s1"]!.fold.meta.modelId;
+    await controller.setModel("accepted");
+    client.settingErrors = [new Error("no"), new Error("no")];
+    await Promise.all([controller.setModel("first-choice"), controller.setModel("second-choice")]);
+    assert.equal(model(), "accepted");
+
+    const answers: ((error?: Error) => void)[] = [];
+    client.setSessionModel = () => new Promise((resolve, reject) => answers.push((error) => (error ? reject(error) : resolve())));
+    const both = [controller.setModel("slow"), controller.setModel("refused")];
+    answers[1]!(new Error("no"));
+    await both[1];
+    assert.equal(model(), "accepted");
+    answers[0]!();
+    await both[0];
+    assert.equal(model(), "slow", "an older change accepted after the newer one failed is what the thread runs on");
+    stop();
+  });
+
+  it("goes back to the mode switching YOLO off restored when a later permission change fails", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    const mode = () => controller.store.get().threads["s1"]!.fold.meta.approvalMode;
+    const answers: ((error?: Error) => void)[] = [];
+    client.setApprovalMode = () => new Promise((resolve, reject) => answers.push((error) => (error ? reject(error) : resolve())));
+    const slow = controller.setMode("promptUnmatched");
+    await controller.setYoloEnabled(true);
+    await controller.setYoloEnabled(false);
+    await flushMicrotasks();
+    assert.equal(answers.length, 3);
+    answers[1]!();
+    answers[2]!();
+    await flushMicrotasks();
+    const refused = controller.setMode("denyUnmatched");
+    answers[3]!(new Error("no"));
+    await refused;
+    assert.equal(mode(), "promptUnmatched");
+    answers[0]!();
+    await slow;
+    assert.equal(mode(), "promptUnmatched");
+    stop();
+  });
+
+  it("sends a message only once Muse has the permissions chosen before it", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    const answers: ((error?: Error) => void)[] = [];
+    client.setApprovalMode = () => new Promise((resolve, reject) => answers.push((error) => (error ? reject(error) : resolve())));
+    const before = client.sent.length;
+    void controller.setMode("denyUnmatched");
+    const sent = controller.send("first");
+    await flushMicrotasks();
+    assert.equal(client.sent.length, before, "it would run under the older mode");
+    answers[0]!();
+    assert.equal(await sent, true);
+    assert.equal(client.sent.length, before + 1);
+
+    void controller.setMode("onRequest");
+    const kept = controller.send("second");
+    answers[1]!(new Error("no"));
+    assert.equal(await kept, false, "the text stays in the composer");
+    assert.equal(client.sent.length, before + 1);
+    assert.ok(controller.store.get().toasts.some(({ title }) => title === "Message not sent"));
+    stop();
+  });
+
+  it("does not send a queued message removed while it waited for a permission change", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    client.handler?.({ type: "msp", sessionId: "s1", method: "turn/started", params: { sessionId: "s1", turnId: "live-1" }, at: 1 });
+    let answer = () => {};
+    client.setApprovalMode = () => new Promise((resolve) => (answer = resolve));
+    const before = client.sent.length;
+    const change = controller.setMode("denyUnmatched");
+    const removed = controller.send("removed");
+    const kept = controller.send("kept");
+    const echoes = () => controller.store.get().threads["s1"]!.fold.echoes;
+    assert.deepEqual(echoes().map(({ text }) => text), ["removed", "kept"]);
+    await controller.unqueue("s1", echoes()[0]!);
+    answer();
+    await change;
+    assert.deepEqual(await Promise.all([removed, kept]), [true, true]);
+    assert.deepEqual(client.sent.slice(before).map(({ text }) => text), ["kept"]);
+    assert.deepEqual(controller.store.get().toasts, []);
+    stop();
+  });
+
+  it("sends a message typed again after the same one was removed while it waited", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    client.handler?.({ type: "msp", sessionId: "s1", method: "turn/started", params: { sessionId: "s1", turnId: "live-1" }, at: 1 });
+    let answer = () => {};
+    client.setApprovalMode = () => new Promise((resolve) => (answer = resolve));
+    const before = client.sent.length;
+    const change = controller.setMode("denyUnmatched");
+    const first = controller.send("again");
+    await controller.unqueue("s1", controller.store.get().threads["s1"]!.fold.echoes[0]!);
+    const second = controller.send("again");
+    const doubled = controller.send("again");
+    answer();
+    await change;
+    assert.deepEqual(await Promise.all([first, second, doubled]), [true, true, true]);
+    assert.deepEqual(client.sent.slice(before).map(({ text }) => text), ["again"]);
+    stop();
+  });
+
+  it("stops asking for full access when Muse keeps saying the thread is not open", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    client.settingErrors = Array.from({ length: 20 }, () => new HeliconError("not loaded", 409, "sessionNotLoaded"));
+    await controller.setYoloEnabled(true);
+    await flushMicrotasks(400);
+    assert.deepEqual(client.approvalModes.map(({ mode }) => mode), ["allowAll", "allowAll"]);
+    assert.ok(controller.store.get().toasts.some(({ title }) => title === "Could not change permissions for every thread"));
+    stop();
+  });
+
+  it("does not bring back an older permission choice after YOLO was switched on", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    client.settingErrors = [new HeliconError("not loaded", 409, "sessionNotLoaded")];
+    const load = client.loadTranscript.bind(client);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    client.loadTranscript = async () => {
+      await held;
+      return load();
+    };
+    const choice = controller.setMode("promptUnmatched");
+    await flushMicrotasks();
+    await controller.setYoloEnabled(true);
+    release();
+    await choice;
+    await flushMicrotasks();
+    const asked = client.approvalModes.filter(({ sessionId }) => sessionId === "s1").map(({ mode }) => mode);
+    assert.deepEqual([asked.lastIndexOf("promptUnmatched"), asked.at(-1)], [0, "allowAll"]);
+    assert.equal(controller.store.get().threads["s1"]!.fold.meta.approvalMode, "allowAll");
     stop();
   });
 

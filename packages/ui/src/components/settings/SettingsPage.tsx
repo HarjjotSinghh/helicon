@@ -1,84 +1,18 @@
-import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowLineDownIcon, ArrowSquareOutIcon, ArrowsClockwiseIcon, CheckCircleIcon, MinusIcon, PencilSimpleIcon, PlusIcon, ScrollIcon, SignInIcon, TrashIcon, WarningIcon } from "../ui/icons.js";
-import { Switch } from "radix-ui";
-import { useEffect, useState, type ReactNode } from "react";
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowLineDownIcon, ArrowSquareOutIcon, ArrowsClockwiseIcon, CaretRightIcon, CheckCircleIcon, MinusIcon, PencilSimpleIcon, PlusIcon, ScrollIcon, SignInIcon, TrashIcon, WarningIcon } from "../ui/icons.js";
+import { useEffect, useState } from "react";
 import { useApp, useController, useNow } from "../../app/context.js";
 import { useOverlayDragProps } from "../../app/frame.js";
-import { modelDisplayName } from "../../model/format.js";
+import { modelDisplayName, plural } from "../../model/format.js";
 import type { HeliconController } from "../../model/controller.js";
 import { CODE_THEMES, ZOOM_MAX, ZOOM_MIN, type AccountLoginState, type CodeTheme, type GroupBy, type ThemePref } from "../../model/store.js";
-import type { AccountView, ApprovalMode, ReasoningEffort } from "../../types.js";
+import { mcpAttention, mcpKey } from "../../model/mcp.js";
+import type { AccountView, ApprovalMode, McpScope, ReasoningEffort } from "../../types.js";
 import { LEVELS, MODES } from "../composer/Composer.js";
 import { CODE_THEME_LABELS, updateSummary } from "../sidebar/Sidebar.js";
 import { Modal } from "../ui/overlays.js";
 import { TopBar } from "../chrome.js";
 import { Button, IconButton, MOD, cn } from "../ui/primitives.js";
-
-/** A row's control: one choice out of a few. Scrolls sideways when the row is too narrow to wrap. */
-function Pick<T extends string | null>(props: {
-  value: T;
-  options: readonly { value: T; label: string; hint?: string }[];
-  onChange: (value: T) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div className="flex max-w-full min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain rounded-lg bg-sunken p-0.5 [scrollbar-width:thin]">
-      {props.options.map((option) => (
-        <button
-          key={String(option.value)}
-          type="button"
-          title={option.hint}
-          aria-pressed={props.value === option.value}
-          disabled={props.disabled}
-          onClick={() => props.onChange(option.value)}
-          className={cn(
-            "h-7 shrink-0 rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-40",
-            props.value === option.value ? "bg-raised text-fg shadow-btn" : "text-muted hover:text-fg",
-          )}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function Toggle(props: { checked: boolean; onChange: (on: boolean) => void; label: string; disabled?: boolean }) {
-  return (
-    <Switch.Root
-      checked={props.checked}
-      onCheckedChange={props.onChange}
-      disabled={props.disabled}
-      aria-label={props.label}
-      className="relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full bg-line-strong outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-accent"
-    >
-      <Switch.Thumb className="block size-3.5 translate-x-0.5 rounded-full bg-white shadow-[0_1px_2px_oklch(0_0_0/0.3)] transition-transform duration-150 ease-out data-[state=checked]:translate-x-4" />
-    </Switch.Root>
-  );
-}
-
-function Section(props: { title: string; children: ReactNode }) {
-  return (
-    <section className="mt-6">
-      <h2 className="mb-2 text-2xs font-semibold tracking-wide text-subtle uppercase">{props.title}</h2>
-      <div className="overflow-hidden rounded-2xl bg-raised shadow-card">{props.children}</div>
-    </section>
-  );
-}
-
-function Row(props: { label: ReactNode; description?: string; descriptionClassName?: string; children?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-t border-line px-4 py-3 first:border-t-0">
-      {/* A floor on the label, or a wide row of choices squeezes it to one word per line instead of wrapping. */}
-      <div className="min-w-[13rem] flex-1 basis-64">
-        <p className="text-sm text-fg">{props.label}</p>
-        {props.description ? (
-          <p className={cn("mt-0.5 text-xs text-pretty", props.descriptionClassName ?? "text-muted")}>{props.description}</p>
-        ) : null}
-      </div>
-      {props.children ? <div className="min-w-0 w-full @min-[520px]:w-auto">{props.children}</div> : null}
-    </div>
-  );
-}
+import { INPUT_CLASS, OpenLinkButton, Pick, Row, Section, Toggle } from "./parts.js";
 
 /** A fact about the install rather than a setting: shown so the answer is here and not in a tooltip. */
 function Fact(props: { label: string; value: string }) {
@@ -100,9 +34,6 @@ const GROUPS: readonly { value: GroupBy; label: string }[] = [
   { value: "project", label: "Project" },
   { value: "status", label: "Status" },
 ];
-
-const INPUT_CLASS =
-  "h-9 w-full rounded-lg border border-line bg-sunken px-3 text-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 function AddAccountModal(props: { open: boolean; onOpenChange: (open: boolean) => void; controller: HeliconController }) {
   const [id, setId] = useState("");
@@ -239,20 +170,6 @@ function RemoveAccountModal(props: { account: AccountView | null; onOpenChange: 
   );
 }
 
-/** A button styled like `Button` `variant="primary" size="md"`, as an anchor so opening the device page is a real navigation. */
-function OpenLinkButton(props: { href: string; children: ReactNode }) {
-  return (
-    <a
-      href={props.href}
-      target="_blank"
-      rel="noreferrer"
-      className="inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-lg bg-inverse px-3 text-sm font-medium whitespace-nowrap text-inverse-fg transition-[background-color,color,opacity,transform] duration-150 ease-out hover:opacity-90 active:scale-[0.97]"
-    >
-      {props.children}
-    </a>
-  );
-}
-
 /** The device-code sign-in modal: a code to enter on Meta's own page, or a fallback message under WSL. */
 function DeviceLoginModal(props: { login: AccountLoginState | null; controller: HeliconController }) {
   const login = props.login;
@@ -312,6 +229,8 @@ function DeviceLoginModal(props: { login: AccountLoginState | null; controller: 
   );
 }
 
+const EVERY_PROJECT: McpScope = { cwd: "", account: null };
+
 /** Everything Helicon lets you set, in one place: the menus around the app are shortcuts into this. */
 export function SettingsPage() {
   const controller = useController();
@@ -334,6 +253,8 @@ export function SettingsPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [renaming, setRenaming] = useState<AccountView | null>(null);
   const [removing, setRemoving] = useState<AccountView | null>(null);
+  const mcp = useApp((s) => s.mcp[mcpKey(EVERY_PROJECT)]?.listing ?? null);
+  const mcpProblems = mcpAttention(mcp).length;
   const now = useNow(60_000);
   const busy = updates?.status === "checking" || updates?.status === "downloading" || updates?.status === "installing";
   const drag = useOverlayDragProps();
@@ -341,6 +262,7 @@ export function SettingsPage() {
 
   useEffect(() => {
     void controller.loadAccounts();
+    void controller.mcp.open(EVERY_PROJECT);
   }, [controller]);
 
   return (
@@ -358,6 +280,20 @@ export function SettingsPage() {
       </header>
 
       <div className="mx-auto w-full min-w-0 max-w-[720px] px-4 pb-16 @min-[520px]:px-6">
+        {mcpProblems > 0 ? (
+          <button
+            type="button"
+            onClick={() => controller.navigate({ kind: "mcp", cwd: null })}
+            className="mt-5 flex w-full items-center gap-2.5 rounded-2xl bg-warn-soft px-4 py-2.5 text-left text-sm text-warn-text transition-[box-shadow] duration-150 hover:shadow-[0_0_0_1px_var(--warn-line)]"
+          >
+            <WarningIcon size={15} className="shrink-0" />
+            <span className="min-w-0 flex-1">
+              {plural(mcpProblems, "MCP server needs", "MCP servers need")} attention
+            </span>
+            <CaretRightIcon size={12} className="shrink-0" />
+          </button>
+        ) : null}
+
         <Section title="Appearance">
           <Row label="Theme" description="Light, dark, or whatever this device is set to.">
             <Pick value={prefs.theme} options={THEMES} onChange={(value) => controller.setTheme(value)} />
@@ -448,6 +384,21 @@ export function SettingsPage() {
               ]}
               onChange={(value) => controller.setEffort(value)}
             />
+          </Row>
+        </Section>
+
+        <Section title="Tools">
+          <Row label="MCP servers" description="Tools and data that Muse Code can use in your threads. See which work, turn them on or off, and sign in.">
+            <div className="flex items-center gap-3">
+              {mcp && mcp.servers.length > 0 ? (
+                <p className="text-xs text-subtle tabular-nums">
+                  {mcp.servers.filter((server) => server.enabled).length} of {mcp.servers.length} on
+                </p>
+              ) : null}
+              <Button size="sm" onClick={() => controller.navigate({ kind: "mcp", cwd: null })}>
+                Manage
+              </Button>
+            </div>
           </Row>
         </Section>
 

@@ -22,6 +22,7 @@ import { withSettled } from "./changes.js";
 import { describeTool, modelDisplayName, type RevertStep } from "./format.js";
 import { fileKey, fileTarget, type LineRange } from "./files.js";
 import { goalPrompt } from "./goal.js";
+import { McpManager } from "./mcpManager.js";
 import { isSshPath } from "./paths.js";
 import {
   INIT_PROMPT,
@@ -130,6 +131,11 @@ export function browserPlatform(): Platform {
   };
 }
 
+/** Pages that open over the thread or project you were in, and go back to it. */
+function isOverlay(route: Route): boolean {
+  return route.kind === "usage" || route.kind === "settings" || route.kind === "mcp";
+}
+
 export function routeToHash(route: Route): string {
   switch (route.kind) {
     case "home":
@@ -142,6 +148,8 @@ export function routeToHash(route: Route): string {
       return "#/usage";
     case "settings":
       return "#/settings";
+    case "mcp":
+      return route.cwd ? `#/mcp/${encodeURIComponent(route.cwd)}` : "#/mcp";
   }
 }
 
@@ -152,6 +160,10 @@ export function hashToRoute(hash: string): Route {
   }
   if (h === "/settings") {
     return { kind: "settings" };
+  }
+  const mcp = h.match(/^\/mcp(?:\/(.+))?$/);
+  if (mcp) {
+    return { kind: "mcp", cwd: mcp[1] ? decodeURIComponent(mcp[1]) : null };
   }
   const thread = h.match(/^\/t\/(.+)$/);
   if (thread) {
@@ -265,6 +277,19 @@ const TASK_FAILURES: Record<TaskAction, string> = {
   stopAll: "Could not stop the background tasks",
 };
 
+interface SettingChanges {
+  open: number;
+  /** Changes are numbered from 1: the newest one, the newest one that failed, and the newest one Muse accepted. */
+  latest: number;
+  failed: number;
+  acceptedAt: number;
+  shown: string | null;
+  accepted: string | null;
+  /** Resolves once none is open any more. */
+  settled: Promise<void>;
+  settle: () => void;
+}
+
 export class HeliconController {
   readonly store: Store<AppState>;
   private readonly pending = new Map<string, ViewEvent[]>();
@@ -274,8 +299,8 @@ export class HeliconController {
   /** Counts live states the server pushed, and which one was each session's last, to tell a newer one from an answer asked for before it. */
   private statusSeq = 0;
   private readonly statusSeen = new Map<string, number>();
-  /** Keys of prompt deliveries still waiting for the server, so a double-sent draft turns once. */
-  private readonly inflightSends = new Set<string>();
+  /** Prompt deliveries still waiting for the server, by key, with the echo of the one that owns it, so a double-sent draft turns once. */
+  private readonly inflightSends = new Map<string, string>();
   private readonly disposers: (() => void)[] = [];
   private flushHandle: unknown = null;
   private refreshHandle: unknown = null;
@@ -321,6 +346,7 @@ export class HeliconController {
   /** The main route Back leaves the settings/usage pages for; cleared once back on a main route. */
   private returnRoute: Route | null = null;
 
+  readonly mcp: McpManager;
   private updates: UpdateManager | null = null;
   private notifications: NotificationManager | null = null;
   /** Kept as well as the manager, because asking for permission is the shell's job, not the manager's. */
@@ -334,6 +360,16 @@ export class HeliconController {
     this.store = new Store(initialState(revivePrefs(platform.loadPrefs(), fallback)));
     // Carries a pre-YOLO snapshot over a reload: the field itself is per-launch, but prefs are not.
     this.preYolo = this.state.prefs.preYolo;
+    this.mcp = new McpManager({
+      client,
+      state: () => this.state,
+      update: (fn) => this.update(fn),
+      toast: (tone, title, detail) => this.toast(tone, title, detail),
+      setBusy: (key, on) => this.setBusy(key, on),
+      schedule: (fn, ms) => platform.schedule(fn, ms),
+      cancel: (handle) => platform.cancel(handle),
+      now: () => platform.now(),
+    });
   }
 
   private get state(): AppState {
@@ -437,6 +473,7 @@ export class HeliconController {
 
   dispose(): void {
     this.disposed = true;
+    this.mcp.dispose();
     for (const dispose of this.disposers.splice(0)) {
       dispose();
     }
@@ -651,7 +688,10 @@ export class HeliconController {
     const mode = thread?.fold.meta.approvalMode ?? null;
     if (thread && !thread.readOnly && mode !== "allowAll") {
       this.patchMeta(sessionId, { approvalMode: "allowAll" });
-      void this.pushThreadModes({ [sessionId]: "allowAll" }, { [sessionId]: mode }, "asking");
+      // A change that loads the thread to ask once more lands here too. Asking again from here would never end.
+      if (this.settingChanges.get(`${sessionId}:approvalMode`)?.shown !== "allowAll") {
+        void this.pushThreadModes({ [sessionId]: "allowAll" }, { [sessionId]: mode }, "asking");
+      }
     }
   }
 
@@ -663,7 +703,8 @@ export class HeliconController {
 
   /** Leaves the settings/usage pages for wherever the user was before opening them. */
   goBack(): void {
-    this.navigate(this.returnRoute ?? { kind: "home" });
+    // The MCP servers page belongs to Settings, however it was reached.
+    this.navigate(this.state.route.kind === "mcp" ? { kind: "settings" } : (this.returnRoute ?? { kind: "home" }));
   }
 
   openThread(sessionId: string): void {
@@ -685,8 +726,8 @@ export class HeliconController {
     if (route.kind === "thread" && this.state.sessionsLoaded && !this.state.sessions[route.sessionId]) {
       route = { kind: "home" };
     }
-    const overlay = route.kind === "usage" || route.kind === "settings";
-    const wasOverlay = previous.kind === "usage" || previous.kind === "settings";
+    const overlay = isOverlay(route);
+    const wasOverlay = isOverlay(previous);
     if (overlay) {
       if (!wasOverlay) {
         this.returnRoute = previous;
@@ -1156,7 +1197,7 @@ export class HeliconController {
   }
 
   /** Called by the composer showing `key`: takes back a prompt that failed to send from elsewhere. */
-  takeDraftHandoff(key: string): { text: string; attachments?: OutgoingAttachment[]; previews?: EchoAttachment[] } | null {
+  takeDraftHandoff(key: string): { text: string; prefill?: true; attachments?: OutgoingAttachment[]; previews?: EchoAttachment[] } | null {
     const handoff = this.state.draftHandoff;
     if (!handoff || handoff.key !== key) {
       return null;
@@ -1168,7 +1209,7 @@ export class HeliconController {
 
   /** Puts text in a thread's composer as if the user typed it, like `/goal ` for a new objective. */
   prefillComposer(sessionId: string, text: string): void {
-    this.update((s) => ({ ...s, draftHandoff: { key: sessionId, text } }));
+    this.update((s) => ({ ...s, draftHandoff: { key: sessionId, text, prefill: true } }));
   }
 
   /** Starts a thread in `cwd` and runs its first action there; what the user typed goes to its composer if that fails. */
@@ -1262,7 +1303,6 @@ export class HeliconController {
     if (this.inflightSends.has(key)) {
       return true;
     }
-    this.inflightSends.add(key);
     // A caller that knows a turn is starting elsewhere can say so, before its `turn/started` reaches us.
     const running = thread.fold.activeTurnId !== null || options.queue === true;
     const echo: LocalEcho = {
@@ -1274,8 +1314,22 @@ export class HeliconController {
       createdAt: this.platform.now(),
       ...(options.previews?.length ? { attachments: options.previews } : {}),
     };
+    this.inflightSends.set(key, echo.localId);
     this.patchFold(sessionId, (f) => addEcho(f, echo));
     try {
+      // Permissions chosen just before a message: it must not run under the older ones.
+      const permissions = this.settingChanges.get(`${sessionId}:approvalMode`);
+      if (permissions) {
+        this.waitingSends.set(echo.localId, key);
+        await permissions.settled;
+        if (!this.waitingSends.delete(echo.localId)) {
+          // Removed from the queue meanwhile, so there is nothing left to send or to say about it.
+          return true;
+        }
+        if (permissions.failed === permissions.latest) {
+          throw new Error("The permissions you chose for this thread could not be set.");
+        }
+      }
       const ack = await this.client.sendTurn(sessionId, text, {
         ifBusy: running ? (options.steer ? "steer" : "queue") : undefined,
         reasoningEffort: this.state.prefs.effort ?? undefined,
@@ -1306,12 +1360,19 @@ export class HeliconController {
       if (!retried && (kind === "sessionNotLoaded" || kind === "sessionStreamMismatch")) {
         await this.loadThread(sessionId);
         // The retry re-sends under this key, so it must not trip over its own guard.
-        this.inflightSends.delete(key);
+        this.releaseSend(key, echo.localId);
         return this.sendToThread(sessionId, text, options, true);
       }
       this.toast("error", "Message not sent", errorMessage(error));
       return false;
     } finally {
+      this.releaseSend(key, echo.localId);
+    }
+  }
+
+  /** Lets the same message be sent again, unless a later send of it holds the key by now. */
+  private releaseSend(key: string, localId: string): void {
+    if (this.inflightSends.get(key) === localId) {
       this.inflightSends.delete(key);
     }
   }
@@ -1342,6 +1403,11 @@ export class HeliconController {
 
   async unqueue(sessionId: string, echo: LocalEcho): Promise<void> {
     if (!echo.turnId) {
+      const waiting = this.waitingSends.get(echo.localId);
+      if (waiting !== undefined) {
+        this.waitingSends.delete(echo.localId);
+        this.releaseSend(waiting, echo.localId);
+      }
       this.patchFold(sessionId, (f) => removeEcho(f, echo.localId));
       return;
     }
@@ -1636,6 +1702,77 @@ export class HeliconController {
 
   // ---------------------------------------------------------------- composer settings
 
+  /** Messages held back until a permission change settles, by echo, with their send key. One taken out of here is not sent. */
+  private readonly waitingSends = new Map<string, string>();
+
+  /** The changes still under way for each thread and setting, and what Muse last accepted. */
+  private readonly settingChanges = new Map<string, SettingChanges>();
+
+  /**
+   * Shows a thread's new model or permissions and asks Muse for it. A Muse that was restarted does not have the thread
+   * open, so it is loaded and asked once more, unless a newer choice was made meanwhile. When the newest choice fails,
+   * the thread goes back to what Muse last accepted: `accepted`, unless another change is still under way.
+   */
+  private async changeSetting(
+    sessionId: string,
+    setting: "modelId" | "approvalMode",
+    value: string,
+    ask: () => Promise<void>,
+    accepted: string | null = this.state.threads[sessionId]?.fold.meta[setting] ?? null,
+  ): Promise<void> {
+    const key = `${sessionId}:${setting}`;
+    let changes = this.settingChanges.get(key);
+    if (!changes) {
+      let settle = () => {};
+      const settled = new Promise<void>((resolve) => (settle = resolve));
+      changes = { open: 0, latest: 0, failed: 0, shown: value, accepted, acceptedAt: 0, settled, settle };
+      this.settingChanges.set(key, changes);
+    }
+    const show = (next: string | null) => {
+      changes.shown = next;
+      this.patchMeta(sessionId, { [setting]: next });
+    };
+    const mine = ++changes.latest;
+    changes.open += 1;
+    show(value);
+    try {
+      try {
+        await ask();
+      } catch (error) {
+        const kind = errorKind(error);
+        if (kind !== "sessionNotLoaded" && kind !== "sessionStreamMismatch") {
+          throw error;
+        }
+        await this.loadThread(sessionId);
+        // Loading brought back the old value.
+        show(changes.shown);
+        if (mine !== changes.latest) {
+          return;
+        }
+        await ask();
+      }
+      if (mine > changes.acceptedAt) {
+        changes.accepted = value;
+        changes.acceptedAt = mine;
+      }
+      if (changes.failed === changes.latest) {
+        show(changes.accepted);
+      }
+    } catch (error) {
+      if (mine === changes.latest) {
+        changes.failed = mine;
+        show(changes.accepted);
+      }
+      throw error;
+    } finally {
+      changes.open -= 1;
+      if (changes.open === 0) {
+        this.settingChanges.delete(key);
+        changes.settle();
+      }
+    }
+  }
+
   async setModel(modelId: string): Promise<void> {
     const model = this.state.models.find((m) => m.modelId === modelId);
     if (model?.contributor && !this.state.prefs.contributorAck) {
@@ -1651,12 +1788,9 @@ export class HeliconController {
     if (route.kind !== "thread") {
       return;
     }
-    const previous = this.state.threads[route.sessionId]?.fold.meta.modelId ?? null;
-    this.patchMeta(route.sessionId, { modelId });
     try {
-      await this.client.setSessionModel(route.sessionId, modelId);
+      await this.changeSetting(route.sessionId, "modelId", modelId, () => this.client.setSessionModel(route.sessionId, modelId));
     } catch (error) {
-      this.patchMeta(route.sessionId, { modelId: previous });
       this.toast("error", "Could not switch models", errorMessage(error));
     }
   }
@@ -1673,12 +1807,9 @@ export class HeliconController {
     if (route.kind !== "thread") {
       return;
     }
-    const previous = this.state.threads[route.sessionId]?.fold.meta.approvalMode ?? null;
-    this.patchMeta(route.sessionId, { approvalMode: mode });
     try {
-      await this.client.setApprovalMode(route.sessionId, mode);
+      await this.changeSetting(route.sessionId, "approvalMode", mode, () => this.client.setApprovalMode(route.sessionId, mode));
     } catch (error) {
-      this.patchMeta(route.sessionId, { approvalMode: previous });
       this.toast("error", "Could not change permissions", errorMessage(error));
     }
   }
@@ -1791,7 +1922,7 @@ export class HeliconController {
   }
 
   /**
-   * Pushes approval modes thread by thread; a thread the server refuses keeps its `fallback` mode
+   * Pushes approval modes thread by thread; a thread the server refuses goes back to its `fallback` mode
    * locally instead of pretending the flip landed. One toast however many fail.
    */
   private async pushThreadModes(
@@ -1803,15 +1934,13 @@ export class HeliconController {
     if (ids.length === 0) {
       return;
     }
-    const results = await Promise.allSettled(ids.map((sessionId) => this.client.setApprovalMode(sessionId, modes[sessionId] as ApprovalMode)));
-    let failed = 0;
-    results.forEach((result, i) => {
-      if (result.status === "rejected") {
-        failed += 1;
-        const sessionId = ids[i] as string;
-        this.patchMeta(sessionId, { approvalMode: fallback[sessionId] ?? null });
-      }
-    });
+    const results = await Promise.allSettled(
+      ids.map((sessionId) => {
+        const mode = modes[sessionId] as ApprovalMode;
+        return this.changeSetting(sessionId, "approvalMode", mode, () => this.client.setApprovalMode(sessionId, mode), fallback[sessionId] ?? null);
+      }),
+    );
+    const failed = results.filter((result) => result.status === "rejected").length;
     if (failed > 0) {
       this.toast("error", "Could not change permissions for every thread", `${failed} thread${failed === 1 ? "" : "s"} kept ${kept}.`);
     }

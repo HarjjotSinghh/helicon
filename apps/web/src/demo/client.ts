@@ -5,10 +5,14 @@
  */
 import { listedPrice, type EventHandler, type HeliconClient, type TurnOptions } from "@helicon/ui";
 import { DemoFiles } from "./files.js";
+import { DemoMcp } from "./mcp.js";
 import type {
+  AgentMcpServer,
   ApprovalRequest,
   EnvironmentStatus,
   GoalAction,
+  McpScope,
+  McpServerInput,
   ModelOption,
   OmpImportResult,
   OutputRange,
@@ -497,6 +501,42 @@ export class DemoClient implements HeliconClient {
   }
   async loginAccount() {
     return { fallback: "In-app login is not available in the demo." };
+  }
+
+  private mcp = new DemoMcp();
+  async listMcpServers(scope: McpScope) {
+    return this.mcp.list(scope);
+  }
+  async addMcpServer(scope: McpScope, server: McpServerInput) {
+    return this.mcp.add(scope, server);
+  }
+  async updateMcpServer(scope: McpScope, name: string, server: McpServerInput) {
+    return this.mcp.update(scope, name, server);
+  }
+  async setMcpServerEnabled(scope: McpScope, name: string, enabled: boolean) {
+    return this.mcp.setEnabled(scope, name, enabled);
+  }
+  async removeMcpServer(scope: McpScope, name: string) {
+    return this.mcp.remove(scope, name);
+  }
+  async checkMcpServers(scope: McpScope) {
+    return this.mcp.check(scope);
+  }
+  async listAgentMcpServers() {
+    return this.mcp.agents();
+  }
+  async startMcpLogin(_scope: McpScope, name: string) {
+    return this.mcp.startLogin(name);
+  }
+  async mcpLogin() {
+    return this.mcp.loginStatus();
+  }
+  async finishMcpLogin() {
+    return this.mcp.finishLogin();
+  }
+  async cancelMcpLogin() {}
+  async logoutMcpServer(scope: McpScope, name: string) {
+    return this.mcp.logout(scope, name);
   }
 
   async usage(days?: number): Promise<UsageReport> {

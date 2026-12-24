@@ -149,6 +149,8 @@ export function planServe(options: {
   yoloEnabled?: boolean;
   /** Pass `--contributor-mode off` (the default); false leaves it out for a Muse too old to know it. */
   contributorModeFlag?: boolean;
+  /** Further `muse serve` arguments, last. */
+  extraArgs?: string[];
 }): ServePlan {
   const platform = options.platform ?? process.platform;
   const serveArgs = [
@@ -156,6 +158,7 @@ export function planServe(options: {
     ...(options.sandboxDisabled || options.yoloEnabled ? ["--disable-sandbox"] : []),
     ...(options.yoloEnabled ? ["--trust-workspace"] : []),
     ...(options.contributorModeFlag === false ? [] : CONTRIBUTOR_MODE_OFF),
+    ...(options.extraArgs ?? []),
   ];
   if (platform === "win32" && options.runtime !== "native") {
     const distro = options.distro ?? "Ubuntu";
