@@ -14,7 +14,8 @@
   },
   "dependencies": {
     "@harjjotsinghh/aonia": "^0.1.0",
-    "@helicon/daemon": "*"
+    "@helicon/daemon": "*",
+    "smol-toml": "^1.9.1"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
