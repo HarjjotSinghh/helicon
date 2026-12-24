@@ -50,11 +50,11 @@ describe("replacing a settings file", () => {
   it("keeps a symlink and the permissions of the file behind it", posix, async () => {
     const dir = await folder();
     await writeFile(join(dir, "real.json"), "old");
-    await chmod(join(dir, "real.json"), 0o640);
+    await chmod(join(dir, "real.json"), 0o666);
     await symlink("real.json", join(dir, "settings.json"));
     await replaceFile(join(dir, "settings.json"), "old", "new");
     assert.equal(await readFile(join(dir, "real.json"), "utf8"), "new");
-    assert.equal((await stat(join(dir, "real.json"))).mode & 0o777, 0o640);
+    assert.equal((await stat(join(dir, "real.json"))).mode & 0o777, 0o666);
     assert.ok((await lstat(join(dir, "settings.json"))).isSymbolicLink());
   });
 

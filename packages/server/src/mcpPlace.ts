@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readlink, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readlink, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { decodeCliOutput } from "@helicon/daemon";
@@ -156,6 +156,8 @@ export async function replaceFile(path: string, previous: string | null, next: s
   const temporary = `${target}.helicon-${randomUUID()}`;
   try {
     await writeFile(temporary, next, { mode, flag: "wx" });
+    // The process's umask can take permissions away from a file it creates.
+    await chmod(temporary, mode);
     // Again, right before the swap: Muse or an editor may have saved the file while the new one was written.
     await check();
     await rename(temporary, target);
