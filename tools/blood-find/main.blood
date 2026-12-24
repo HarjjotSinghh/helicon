@@ -1,0 +1,237 @@
+/// Finds files in a project by words of their path, the way Helicon's file finder does.
+namespace find
+
+/// A query longer than this is refused. No path comes close.
+const MAX_QUERY: u64 = 65536
+
+const HELP: str = """
+usage: helicon-find [-C DIR] [-n N] [--json | -0] QUERY...
+       helicon-find [-C DIR] [-n N] [--json | -0] --stdin
+
+Finds the files whose path holds every word of the query, in any order and case.
+Several QUERY arguments make one query. The last word counts most: files with it in
+their name come first, then shorter paths.
+
+  -C, --root DIR   the project folder (default: this one)
+  -n, --limit N    how many files to find (default: 60)
+      --stdin      read one query per line and answer each from one reading of the project
+      --json       print {"files":[...]} with sizes and times, one line per query
+  -0, --null       end each path with NUL instead of a new line
+      --           take everything after this as the query
+  -h, --help       show this
+      --version    show the version
+
+With --stdin, an empty line (or an extra NUL) ends each query's files.
+Exit status: 0 if a file matched, 1 if none did, 2 if something went wrong.
+"""
+
+/// What to say when the program cannot go on.
+struct Stop { message: str }
+
+@derive(Copy)
+enum Format { Lines, Null, Json }
+
+struct Options {
+    root: str = ".",
+    limit: u64 = 60,
+    stdin: bool = false,
+    format: Format = .Lines,
+    query: Vec<str> = [],
+}
+
+fn stop(message: str) fails { Stop } { fail Stop { message: message.clone() } }
+
+/// `s` quoted if it has to be, so an error message cannot drive the terminal either.
+fn shown(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    find.text.push_shown(mut out, s)
+    try { out.to_str()? } catch { std.Malformed { .. } => "?" }
+}
+
+fn parse(args: Vec<str>) -> Options fails { Stop } {
+    let o = Options {}
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if a == "--" {
+            while i < args.len() {
+                o.query.push(args[i].clone())
+                i += 1
+            }
+            break
+        }
+        if !a.starts_with("-") || a == "-" {
+            o.query.push(a)
+            continue
+        }
+        let name = a.clone()
+        let value: Option<str> = .None
+        if a.starts_with("--") {
+            let eq = std.text.find_byte_in(a, 0, a.len(), 61)
+            if eq < a.len() {
+                name = a[0..eq].clone()
+                value = .Some(a[eq + 1..a.len()].clone())
+            }
+        }
+        if name == "-C" || name == "--root" || name == "-n" || name == "--limit" {
+            if value.is_none() {
+                if i == args.len() { stop("$name needs a value")? }
+                value = .Some(args[i].clone())
+                i += 1
+            }
+            let given = value ?? ""
+            if name == "-C" || name == "--root" {
+                if given.is_empty() { stop("$name needs a folder")? }
+                o.root = given
+            } else {
+                o.limit = try { std.num.parse_u64(given)? } catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+                if o.limit == 0 { stop("$name needs a whole number from 1 up, not ${shown(given)}")? }
+            }
+            continue
+        }
+        if value.is_some() { stop("unknown option ${shown(a)}")? }
+        if a == "--stdin" { o.stdin = true }
+        else if a == "--json" { o.format = .Json }
+        else if a == "-0" || a == "--null" { o.format = .Null }
+        else { stop("unknown option ${shown(a)}")? }
+    }
+    if o.stdin && !o.query.is_empty() { stop("give a query or --stdin, not both")? }
+    if !o.stdin && o.query.is_empty() { stop("what should it find? Try helicon-find --help")? }
+    o
+}
+
+/// Appends the answer to one query. Returns whether anything matched.
+fn answer(ix: find.index.Index, query: str, o: Options, mut out: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { Stop } {
+    if query.len() > MAX_QUERY { stop("a query is longer than $MAX_QUERY bytes")? }
+    let found = find.index.search(ix, query, o.limit)
+    if o.format is .Json {
+        out.push_str("{\"files\":[")
+        for i in 0..found.len() {
+            if i > 0 { out.push_byte(44) }
+            push_file(mut out, ix.root, find.index.path_of(ix, found[i]))
+        }
+        out.push_str("]}\n")
+        return !found.is_empty()
+    }
+    let zero = o.format is .Null
+    for key in found {
+        let path = find.index.path_of(ix, key)
+        if zero { out.push_str(path) } else { find.text.push_shown(mut out, path) }
+        out.push_byte(if zero { 0 } else { 10 })
+    }
+    if o.stdin { out.push_byte(if zero { 0 } else { 10 }) }
+    !found.is_empty()
+}
+
+/// One file as the app's `/api/files/search` describes it. One that is gone by now counts as 0 and 0, as there.
+fn push_file(mut out: std.bytes.Bytes, root: str, path: str) needs { std.sys.Fs } {
+    let name_at: u64 = 0
+    let b: [u8] = path
+    for i in 0..b.len {
+        if b[i] == 47 { name_at = i + 1 }
+    }
+    let size: u64 = 0
+    let ms: i64 = 0
+    if (try std.sys.Fs.lstat("$root/$path")).ok() is .Some(st) && st.kind == .File {
+        size = st.len
+        ms = find.text.rounded_ms(st.modified.ns)
+    }
+    out.push_str("{\"name\":")
+    find.text.push_json(mut out, path[name_at..path.len])
+    out.push_str(",\"path\":")
+    find.text.push_json(mut out, path)
+    out.push_str(",\"kind\":\"file\",\"size\":")
+    out.push_u64(size)
+    out.push_str(",\"mtimeMs\":")
+    out.push_i64(ms)
+    out.push_byte(125)
+}
+
+/// Answers each line of stdin as soon as it is complete, so another program can hold a conversation.
+fn answer_lines(ix: find.index.Index, o: Options) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { Stop, std.sys.IoError } {
+    let input = std.bytes.Bytes.new()
+    let out = std.bytes.Bytes.new()
+    let matched = false
+    let line: u64 = 0
+    let open = true
+    while open {
+        let had = input.len()
+        open = std.sys.Stdio.read_in(mut input)? > 0
+        let from: u64 = 0
+        let at = had
+        while from < input.len() {
+            let end = std.bytes.find_byte(input.view_of(), at, input.len(), 10)
+            if end == input.len() && open { break }
+            line += 1
+            let query = try { input.to_str_range(from, end)? } catch {
+                std.Malformed { .. } => {
+                    std.sys.Stdio.write_out(out.view_of())?
+                    fail Stop { message: "line $line is not UTF-8" }
+                }
+            }
+            if answer(ix, query, o, mut out)? { matched = true }
+            from = end + 1
+            at = from
+        }
+        if out.len() > 0 {
+            std.sys.Stdio.write_out(out.view_of())?
+            out.clear()
+        }
+        input.consume(std.num.min(from, input.len()))
+        if input.len() > MAX_QUERY { stop("line ${line + 1} is longer than $MAX_QUERY bytes")? }
+    }
+    matched
+}
+
+fn run(o: Options) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { Stop, std.sys.IoError } {
+    let ix = find.index.read(o.root)?
+    if ix.unreadable > 0 { std.sys.Stdio.eprintln("helicon-find: passed over ${ix.unreadable} folders it may not read") }
+    if ix.cut { std.sys.Stdio.eprintln("helicon-find: stopped reading after ${find.index.VISIT_CAP} entries, as the app does; some folders were not searched") }
+    if o.stdin {
+        find.index.narrow(mut ix)
+        return answer_lines(ix, o)?
+    }
+    let out = std.bytes.Bytes.new()
+    let matched = answer(ix, std.text.join(o.query, " "), o, mut out)?
+    std.sys.Stdio.write_out(out.view_of())?
+    matched
+}
+
+/// The arguments, refusing one that is not UTF-8 rather than looking for something close to it.
+fn arguments() -> Vec<str> needs { std.sys.Env } fails { Stop } {
+    let args: Vec<str> = []
+    for raw in std.os.args_bytes() {
+        args.push(try { std.text.from_utf8_slice(raw)? } catch {
+            std.Malformed { .. } => fail Stop { message: "argument ${args.len() + 1} is not UTF-8" }
+        })
+    }
+    args
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    try {
+        let args = arguments()?
+        for a in args {
+            if a == "--" { break }
+            if a == "-h" || a == "--help" {
+                std.sys.Stdio.write_out("$HELP\n")?
+                return 0
+            }
+            if a == "--version" {
+                std.sys.Stdio.write_out("helicon-find 0.1.0\n")?
+                return 0
+            }
+        }
+        if run(parse(args)?)? { 0 } else { 1 }
+    } catch {
+        Stop { message } => {
+            std.sys.Stdio.eprintln("helicon-find: $message")
+            2
+        }
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("helicon-find: cannot access ${shown(path)}")
+            2
+        }
+    }
+}

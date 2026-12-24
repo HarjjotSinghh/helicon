@@ -1,0 +1,209 @@
+/// The project's file names, read once, and the search over them. Same answers as `searchProjectFiles` in
+/// packages/server/src/files.ts; check.mjs compares the two.
+namespace find.index
+
+/// Folders stop being read once this many entries were seen, checked between folders.
+pub const VISIT_CAP: u64 = 20000
+/// Rows of the letter bitmap: hashed letter pairs first, then one row per single byte.
+const PAIR_ROWS: u64 = 1024
+const GRAM_ROWS: u64 = 1280
+const NONE: u64 = 18446744073709551615
+
+pub struct Index {
+    pub root: str,
+    /// Paths from the root, in the order the folders were read.
+    pub paths: Vec<str>,
+    /// Folders that could not be listed.
+    pub unreadable: u64,
+    /// The project went past the visit cap, so its later folders were left out.
+    pub cut: bool,
+    /// Lowercased paths, each followed by NUL.
+    text: std.bytes.Bytes,
+    /// `starts[i]` is where path `i` begins in `text`; one extra entry marks the end.
+    starts: Vec<u64>,
+    /// One bit per file for each row, `blocks` words to a row. Empty until `narrow`.
+    bits: Vec<u32>,
+    blocks: u64,
+}
+
+/// One query, split into lowercased words.
+struct Words {
+    text: std.bytes.Bytes,
+    from: Vec<u64>,
+    to: Vec<u64>,
+}
+
+fn skipped(name: str) -> bool {
+    name == "node_modules" || name == ".git" || name == ".next" || name == "dist" || name == "build" || name == "target"
+        || name == ".venv" || name == "venv" || name == "__pycache__" || name == ".turbo" || name == ".cache"
+}
+
+/// Reads the project breadth first. Symbolic links are listed by their own kind, so none is followed.
+pub fn read(root: str) -> Index needs { std.sys.Fs } fails { std.sys.IoError } {
+    let ix = Index {
+        root: std.sys.Fs.resolve(root)?, paths: [], unreadable: 0, cut: false, text: std.bytes.Bytes.new(), starts: [], bits: [], blocks: 0,
+    }
+    // Only the root has to be readable. A folder inside that cannot be listed is counted and passed over.
+    let entries = std.sys.Fs.list(ix.root)?
+    let queue: Vec<str> = [""]
+    let visited: u64 = 0
+    let at: u64 = 0
+    while at < queue.len() && visited < VISIT_CAP {
+        let prefix = if at == 0 { "" } else { "${queue[at]}/" }
+        if at > 0 {
+            entries = try { std.sys.Fs.list("${ix.root}/${queue[at]}")? } catch {
+                std.sys.IoError { .. } => {
+                    ix.unreadable += 1
+                    []
+                }
+            }
+        }
+        at += 1
+        visited += entries.len()
+        for e in entries {
+            let path = "$prefix${e.name}"
+            if e.kind == .Dir {
+                if !skipped(e.name) { queue.push(path) }
+            } else if e.kind == .File {
+                ix.starts.push(ix.text.len())
+                find.text.push_lower(mut ix.text, path)
+                ix.text.push_byte(0)
+                ix.paths.push(path)
+            }
+        }
+    }
+    ix.cut = at < queue.len()
+    ix.starts.push(ix.text.len())
+    ix
+}
+
+fn pair_row(a: u8, b: u8) -> u64 { (a.to_u64() * 37 + b.to_u64() * 101) & (PAIR_ROWS - 1) }
+
+/// Builds the letter bitmap: which files hold each letter pair. Pays for itself over many queries, not for one.
+pub fn narrow(mut ix: Index) {
+    let n = ix.paths.len()
+    let blocks = (n + 31) / 32
+    ix.blocks = blocks
+    ix.bits = std.Vec.filled(GRAM_ROWS * blocks, 0u32)
+    let text: [u8] = ix.text.view_of()
+    for f in 0..n {
+        let block = f / 32
+        let bit: u32 = 1u32 << (f % 32).to_u32()
+        let i = ix.starts[f]
+        let end = ix.starts[f + 1] - 1
+        let a = text[i]
+        ix.bits[(PAIR_ROWS + a.to_u64()) * blocks + block] |= bit
+        i += 1
+        while i < end {
+            let b = text[i]
+            ix.bits[(PAIR_ROWS + b.to_u64()) * blocks + block] |= bit
+            ix.bits[pair_row(a, b) * blocks + block] |= bit
+            a = b
+            i += 1
+        }
+    }
+}
+
+fn split_words(query: str) -> Words {
+    let w = Words { text: std.bytes.Bytes.new(), from: [], to: [] }
+    find.text.push_lower(mut w.text, query)
+    let b: [u8] = w.text.view_of()
+    let start = NONE
+    let i: u64 = 0
+    while i < b.len {
+        let c = b[i].to_u32()
+        let len: u64 = 1
+        if c >= 0xF0 { len = 4 } else if c >= 0xE0 { len = 3 } else if c >= 0xC0 { len = 2 }
+        // Every space JavaScript knows fits in three bytes.
+        if len == 2 { c = ((c & 0x1F) << 6) | (b[i + 1] & 0x3F).to_u32() }
+        if len == 3 { c = ((c & 0x0F) << 12) | ((b[i + 1] & 0x3F).to_u32() << 6) | (b[i + 2] & 0x3F).to_u32() }
+        if len < 4 && find.text.is_space(c) {
+            if start != NONE {
+                w.from.push(start)
+                w.to.push(i)
+                start = NONE
+            }
+        } else if start == NONE { start = i }
+        i += len
+    }
+    if start != NONE {
+        w.from.push(start)
+        w.to.push(b.len)
+    }
+    w
+}
+
+/// Bitmap rows a file must be in to hold every word.
+fn rows_of(ix: Index, w: Words) -> Vec<u64> {
+    let rows: Vec<u64> = []
+    if ix.bits.is_empty() { return rows }
+    let text: [u8] = w.text.view_of()
+    for j in 0..w.from.len() {
+        if w.to[j] - w.from[j] == 1 { rows.push((PAIR_ROWS + text[w.from[j]].to_u64()) * ix.blocks) }
+        for i in w.from[j] + 1..w.to[j] {
+            let r = pair_row(text[i - 1], text[i]) * ix.blocks
+            // A long query repeats its pairs, and a few dozen rows already narrow as far as they can.
+            if rows.len() < 64 && !rows.contains(r) { rows.push(r) }
+        }
+    }
+    rows
+}
+
+/// Name hits first, then shorter paths, then the order they were read. The low 32 bits are the file.
+fn sort_key(ix: Index, f: u64, last: [u8]) -> u64 {
+    let text: [u8] = ix.text.view_of()
+    let from = ix.starts[f]
+    let end = ix.starts[f + 1] - 1
+    let e = end
+    while e > from {
+        e -= 1
+        if text[e] == 47 { from = e + 1 }
+    }
+    let in_name = std.bytes.find(text, from, end, last) < end
+    ((if in_name { 0 } else { 1 }) << 56) | (find.text.utf16_len(ix.paths[f]) << 32) | f
+}
+
+/// The files whose path holds every word of `query`: the first `limit` in the order read, best match first.
+pub fn search(ix: Index, query: str, limit: u64) -> Vec<u64> {
+    let found: Vec<u64> = []
+    let w = split_words(query)
+    let k = w.from.len()
+    let n = ix.paths.len()
+    let words: [u8] = w.text.view_of()
+    // No path holds NUL, and `text` separates paths with it, so such a query must not reach the scan.
+    if k == 0 || limit == 0 || std.bytes.find_byte(words, 0, words.len, 0) < words.len { return found }
+    let last = words[w.from[k - 1]..w.to[k - 1]]
+    let text: [u8] = ix.text.view_of()
+    let rows = rows_of(ix, w)
+    for block in 0..(n + 31) / 32 {
+        let m: u32 = 0xFFFFFFFF
+        for r in rows { m &= ix.bits[r + block] }
+        while m != 0 {
+            let f = block * 32 + m.trailing_zeros().to_u64()
+            m &= m - 1
+            if f >= n { break }
+            let end = ix.starts[f + 1] - 1
+            let all = for j in 0..k {
+                if std.bytes.find(text, ix.starts[f], end, words[w.from[j]..w.to[j]]) == end { break false }
+            } else { true }
+            if all {
+                found.push(sort_key(ix, f, last))
+                if found.len() >= limit {
+                    found.sort_u64()
+                    return found
+                }
+            }
+        }
+    }
+    found.sort_u64()
+    found
+}
+
+/// The path a `search` result stands for.
+pub fn path_of(ix: Index, key: u64) -> view str { ix.paths[key & 0xFFFFFFFF] }
+
+test "words split on every space JavaScript knows" {
+    let w = split_words(" App\u{a0}ts\u{3000}\u{feff}É😀 ")
+    assert w.from.len() == 3
+    assert w.text.to_str_range(w.from[2], w.to[2])? == "é😀"
+}

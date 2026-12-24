@@ -1,0 +1,8 @@
+Package {
+    name: "helicon-find"
+    version: "0.1.0"
+    entry: "find.main"
+    toolchain: "0.0.21"
+    // Reads folders and its arguments, and prints. The compiler refuses anything that opens a socket or starts a program.
+    caps: [.Env, .Fs, .Stdio]
+}
