@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rm, stat, type FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join, normalize, posix, resolve, sep, win32 } from "node:path";
 import type { Readable } from "node:stream";
@@ -2831,15 +2831,26 @@ export class HeliconServer {
     for (let copy = 1; ; copy += 1) {
       const candidate = copy === 1 ? name : `${stem}-${copy}${suffix}`;
       const path = join(directory, candidate);
+      let file: FileHandle;
       try {
         // Never over a file that is there: another message sent at the same moment may own it, and its turn may be reading it.
-        await writeFile(path, bytes, { flag: "wx" });
-        return { name: candidate, path };
+        file = await open(path, "wx");
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
           throw error;
         }
+        continue;
       }
+      try {
+        await file.writeFile(bytes);
+        await file.close();
+      } catch (error) {
+        // A full disk can stop it halfway. This message made the file, so it takes the part that was written with it.
+        await file.close().catch(() => {});
+        await rm(path, { force: true }).catch(() => {});
+        throw error;
+      }
+      return { name: candidate, path };
     }
   }
 

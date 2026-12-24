@@ -1,7 +1,7 @@
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdir, mkdtemp, readdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, readFile, realpath, writeFile, type FileHandle } from "node:fs/promises";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1380,7 +1380,7 @@ describe("HeliconServer", () => {
     assert.deepEqual(await readdir(join(cwd, ".helicon", "attachments")), ["notes.txt"]);
   });
 
-  it("removes a message's files when its turn never started, and keeps them when it may have", async () => {
+  it("removes a message's files when its turn never started, and keeps them when it may have", async (t) => {
     const connection = new FakeConnection();
     connection.replies.set("session/start", { session: { sessionId: "s1" } });
     const probe: FactoryProbe = { targets: [], exits: [] };
@@ -1413,8 +1413,19 @@ describe("HeliconServer", () => {
     assert.deepEqual(await files(), ["notes.txt"], "the one before the refused file goes too");
 
     connection.replies.set("turn/start", { turnId: "t1", disposition: "started" });
-    await Promise.all([turn(), turn(), turn()]);
+    const together = await Promise.all([turn(), turn(), turn()]);
+    assert.deepEqual(together.map((sent) => [sent.status, sent.json.turnId]), Array(3).fill([200, "t1"]));
     assert.deepEqual((await files()).sort(), ["notes-2.txt", "notes-3.txt", "notes-4.txt", "notes.txt"], "messages sent at once share no file");
+
+    const handle = await open(join(cwd, "probe"), "w");
+    const write = t.mock.method(Object.getPrototypeOf(handle) as FileHandle, "writeFile", async () => {
+      throw new Error("no space left on device");
+    });
+    await handle.close();
+    assert.equal((await turn()).status, 500);
+    assert.equal(write.mock.callCount(), 1);
+    write.mock.restore();
+    assert.equal((await files()).length, 4, "a file that was only partly written goes too");
 
     starts = false;
     probe.exits[0]!({ code: 1, signal: null });
