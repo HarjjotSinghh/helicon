@@ -231,8 +231,10 @@ interface ManagedHost {
   activity: HostActivity;
   /** Which Muse installation's MCP settings it started with. */
   mcpKey: string;
-  /** Those settings changed since, so it is replaced once nothing runs on it. */
+  /** Those settings changed since: it takes on no more threads and closes once nothing runs on it. */
   stale: boolean;
+  /** A newer host has its place. It only keeps the threads it already holds. */
+  replaced: boolean;
 }
 
 /** What the server knows about a session's live run, derived from the MSP view stream. */
@@ -893,6 +895,7 @@ export class HeliconServer {
   private readonly mcp: McpService;
   /** Runs while a host waits to be replaced for new MCP settings. */
   private staleTimer: NodeJS.Timeout | null = null;
+  private replacedHosts = 0;
 
   constructor(options: ServerOptions = {}) {
     this.options = {
@@ -3002,7 +3005,12 @@ export class HeliconServer {
     // A goal change can land while this load is in flight; history must not then write the older goal back.
     const goalSeqAtStart = this.liveFor(sessionId).goalSeq;
     const found = this.store.findSession(sessionId);
-    const host = await this.hostFor(found?.cwd ?? "", found?.session.accountId ?? null);
+    const holder = this.hosts.get(this.sessionHosts.get(sessionId) ?? "");
+    if (holder?.replaced && this.hostIdle(holder)) {
+      this.retireHost(holder);
+    }
+    // Until a replaced host closes, no other host can load the threads it holds.
+    const host = holder?.replaced && this.hosts.has(holder.key) ? holder : await this.hostFor(found?.cwd ?? "", found?.session.accountId ?? null);
     const manager = host.manager;
     let readOnly = false;
     let readOnlyReason: string | null = null;
@@ -3394,22 +3402,26 @@ export class HeliconServer {
       accountId = null;
     }
     const key = this.hostKey(cwd, accountId);
-    const outdated = this.hosts.get(key);
-    if (outdated?.stale && this.hostIdle(outdated)) {
-      this.retireHost(outdated);
-    }
-    // A flip's restart runs past its PATCH response. Wait it out so a new session never
-    // starts on a host with the previous posture. Starts never wait for the chain, so this
-    // cannot deadlock against the restart awaiting them.
-    await this.restartChain;
-    const existing = this.hosts.get(key);
+    let existing = this.hosts.get(key);
+    do {
+      if (existing?.stale) {
+        this.replaceHost(existing);
+      }
+      // A flip's restart runs past its PATCH response. Wait it out so a new session never
+      // starts on a host with the previous posture. Starts never wait for the chain, so this
+      // cannot deadlock against the restart awaiting them.
+      await this.restartChain;
+      existing = this.hosts.get(key);
+    } while (existing?.stale);
     if (existing) {
       existing.activity.touch();
       return existing;
     }
     const pending = this.starting.get(key);
     if (pending) {
-      return pending;
+      const host = await pending;
+      // The MCP settings changed while it started, so it may have the old ones.
+      return host.stale ? this.hostFor(cwd, accountId) : host;
     }
     if (this.closed) {
       throw new HttpError(503, "Helicon is shutting down.");
@@ -3457,7 +3469,6 @@ export class HeliconServer {
     this.fingerprints.set(key, started?.fingerprintWarning ?? null);
     const activity = new HostActivity(handle.connection);
     const manager = new SessionManager(activity.connection);
-    manager.onNotification((notification) => this.forward(key, notification));
     // A frame the SDK refuses never becomes a notification, so without this it is indistinguishable
     // from the backend having nothing to send (#42, H3).
     const reportsProtocolErrors = manager.onProtocolError((error) => {
@@ -3480,7 +3491,9 @@ export class HeliconServer {
       activity,
       mcpKey,
       stale: false,
+      replaced: false,
     };
+    manager.onNotification((notification) => this.forward(managed.key, notification));
     handle.onExit?.((exit) => this.hostExited(managed, exit));
     this.hosts.set(key, managed);
     return managed;
@@ -3601,6 +3614,24 @@ export class HeliconServer {
       }
     }
     return true;
+  }
+
+  /** Makes room for a host with the current MCP settings: an idle host closes, a busy one finishes what it holds beside the new one. */
+  private replaceHost(managed: ManagedHost): void {
+    if (this.hostIdle(managed)) {
+      this.retireHost(managed);
+      return;
+    }
+    const previous = managed.key;
+    this.hosts.delete(previous);
+    managed.key = `${previous}::replaced-${++this.replacedHosts}`;
+    managed.replaced = true;
+    this.hosts.set(managed.key, managed);
+    for (const [sessionId, key] of this.sessionHosts) {
+      if (key === previous) {
+        this.sessionHosts.set(sessionId, managed.key);
+      }
+    }
   }
 
   /** Lets an idle host go. Its threads start the next one on their next use, which waits for this one to close. */

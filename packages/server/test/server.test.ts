@@ -3509,4 +3509,70 @@ describe("MCP servers", () => {
     await new Promise((r) => setTimeout(r, 200));
     assert.equal(closed.length, 1, "the new host has the new settings and stays");
   });
+
+  it("starts new threads on a new host while a turn still runs with the old servers", async () => {
+    const connections = [new FakeConnection(), new FakeConnection()];
+    const { record } = quietSession(connections[0]!);
+    connections[1]!.replies.set("session/start", { session: { sessionId: "s2" } });
+    connections[1]!.replies.set("session/resume", { session: { sessionId: "s1", status: "idle", activeTurnId: null } });
+    connections[1]!.replies.set("session/read", { session: { sessionId: "s1", activeTurnId: null } });
+    connections[1]!.replies.set("view/page", { events: [], nextCursor: null });
+    connections[1]!.replies.set("approval/listPending", { approvals: [], userInputs: [] });
+    const closed: number[] = [];
+    let started = 0;
+    const { base, project } = await withMuse(connections[0], {
+      hostFactory: (target) => {
+        const index = started++;
+        return {
+          ...fakeFactory(connections[index]!)(target),
+          close: async () => {
+            closed.push(index);
+            return { code: 0, signal: null };
+          },
+        };
+      },
+    });
+    const resumes = (index: number) => connections[index]!.calls.filter((sent) => sent.method === "session/resume").length;
+    assert.equal((await send(base, "/api/sessions", { cwd: project, text: "hi" })).status, 200);
+    record.activeTurnId = "t1";
+    connections[0]!.handler!({ method: "turn/started", params: { sessionId: "s1", turnId: "t1" } });
+    await send(base, "/api/mcp/servers", { cwd: project, name: "docs", enabled: false }, "PATCH");
+
+    assert.equal((await send(base, "/api/sessions", { cwd: project })).status, 200);
+    assert.equal(started, 2, "the new thread has a host with the new settings");
+    assert.equal((await send(base, "/api/sessions", { cwd: project })).status, 200);
+    assert.equal(started, 2, "and so has the one after it");
+    const held = (await send(base, "/api/sessions/s1/resume", {})).json;
+    assert.equal(held.readOnly, false);
+    assert.deepEqual([resumes(0), resumes(1)], [1, 0], "the host running the thread still answers for it");
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(closed, [], "the running turn is left alone");
+
+    record.activeTurnId = null;
+    connections[0]!.handler!({ method: "turn/completed", params: { sessionId: "s1", turnId: "t1", terminal: "completed" } });
+    await waitFor(() => closed.length === 1, "the old host to close");
+    await send(base, "/api/sessions/s1/resume", {});
+    assert.deepEqual([closed, started, resumes(1)], [[0], 2, 1], "its thread moves to the new host");
+  });
+
+  it("does not start a thread on a host that was still starting when the servers changed", async () => {
+    let started = 0;
+    const gate: { open: () => void } = { open: () => undefined };
+    const connection = new FakeConnection();
+    let sessions = 0;
+    connection.replies.set("session/start", () => ({ session: { sessionId: `s${++sessions}` } }));
+    const { base, project } = await withMuse(connection, {
+      hostFactory: (target) => {
+        const handle = fakeFactory(connection)(target);
+        return ++started > 1 ? handle : { ...handle, start: () => new Promise((done) => (gate.open = () => done({ initializeResult: {} }))) };
+      },
+    });
+    const before = send(base, "/api/sessions", { cwd: project });
+    await waitFor(() => started === 1, "the first host to start");
+    await send(base, "/api/mcp/servers", { cwd: project, name: "docs", enabled: false }, "PATCH");
+    const later = send(base, "/api/sessions", { cwd: project });
+    await new Promise((r) => setTimeout(r, 50));
+    gate.open();
+    assert.deepEqual([(await before).status, (await later).status, started], [200, 200, 2]);
+  });
 });
