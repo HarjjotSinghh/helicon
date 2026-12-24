@@ -10,6 +10,8 @@ export interface ServeTarget {
   args: string[];
   cwd: string;
   env?: Record<string, string | undefined>;
+  /** Ask for the methods Muse still marks experimental. Hosts that run threads never do. */
+  experimental?: boolean;
 }
 
 export interface ServeExit {
@@ -83,7 +85,7 @@ export class HeliconMspHost {
       this.msp = await this.handshake.initialize({
         clientInfo: { name: HELICON_CLIENT_NAME, version: clientVersion },
         // `!` commands in the composer run through session/userShell, which the host grants per connection.
-        capabilities: { requestedCapabilities: ["userShell"] },
+        capabilities: { requestedCapabilities: ["userShell"], ...(this.target.experimental ? { experimentalApi: true } : {}) },
       });
     } catch (error) {
       // The protocol pipe can close before the last of stderr, which is where Muse says why.
