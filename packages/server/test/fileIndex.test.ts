@@ -107,14 +107,17 @@ describe("FileIndex", () => {
 
   it("notices a change whose folder timestamp was set back", async () => {
     const root = await tree(["src/app.ts"]);
-    const old = new Date(Date.now() - 86_400_000 + 0.123);
-    await utimes(join(root, "src"), old, old);
+    const folder = join(root, "src");
+    const old = new Date(Date.now() - 86_400_000);
+    await utimes(folder, old, old);
+    // utimes may round the requested time. Compare the two values stored on disk.
+    const originalMtime = (await lstat(folder, { bigint: true })).mtimeNs;
     await settle();
     const ix = index();
     await ix.search(root, "app");
     await put(root, "src/app-new.ts");
-    await utimes(join(root, "src"), old, old);
-    assert.equal((await lstat(join(root, "src"))).mtimeMs, Math.trunc(old.getTime()));
+    await utimes(folder, old, old);
+    assert.equal((await lstat(folder, { bigint: true })).mtimeNs, originalMtime);
     assert.deepEqual((await paths(ix.search(root, "app"))).sort(), ["src/app-new.ts", "src/app.ts"]);
   });
 
