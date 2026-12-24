@@ -72,6 +72,8 @@ interface Login extends McpLoginView {
   child: McpLoginChild;
   output: string;
   timer: NodeJS.Timeout | null;
+  /** Ends it once, and answers whoever still waits for its address. */
+  settle: (state: "done" | "failed", message: string | null) => void;
 }
 
 /** A Muse host started only to see which servers come up. */
@@ -429,8 +431,11 @@ export class McpService {
         this.cancelLogin(other.id);
       }
     }
+    if (this.closed) {
+      throw new McpError(503, "Helicon is closing.");
+    }
     const { child, headless } = place.login(name);
-    const login: Login = { id: randomUUID(), name, state: "waiting", url: "", paste: headless, message: null, place, cwd, child, output: "", timer: null };
+    const login: Login = { id: randomUUID(), name, state: "waiting", url: "", paste: headless, message: null, place, cwd, child, output: "", timer: null, settle: () => undefined };
     this.logins.set(login.id, login);
     for (const id of [...this.logins.keys()].slice(0, -LOGINS_KEPT)) {
       this.cancelLogin(id);
@@ -455,6 +460,7 @@ export class McpService {
           reject(new McpError(502, message ?? `Muse Code could not start signing in to ${name}.`));
         }
       };
+      login.settle = settle;
       const expire = (after: number, message: string) => {
         clearTimeout(login.timer ?? undefined);
         login.timer = setTimeout(() => {
@@ -513,9 +519,7 @@ export class McpService {
   cancelLogin(id: string): void {
     const login = this.logins.get(id);
     if (login?.state === "waiting") {
-      login.state = "failed";
-      login.message = "The sign-in was cancelled.";
-      clearTimeout(login.timer ?? undefined);
+      login.settle("failed", "The sign-in was cancelled.");
       login.child.kill();
     }
   }

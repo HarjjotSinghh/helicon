@@ -341,6 +341,18 @@ describe("signing in to a server", () => {
     assert.equal(muse.logins[1]!.killed, true);
   });
 
+  it("answers a sign-in that is replaced or stopped before it had an address", async () => {
+    const muse = fakeMuse({ user: remote });
+    const first = assert.rejects(muse.service.login("", null, "remote"), /was cancelled/);
+    await tick();
+    const second = assert.rejects(muse.service.login("", null, "remote"), /was cancelled/);
+    await first;
+    await muse.service.close();
+    await second;
+    assert.deepEqual(muse.logins.map((login) => login.killed), [true, true]);
+    await assert.rejects(muse.service.login("", null, "remote"), { status: 503 });
+  });
+
   it("reports why a sign-in could not start or finish", async () => {
     const muse = fakeMuse({ user: remote }, { loginTimeoutMs: 10 });
     const starting = muse.service.login("", null, "remote");
