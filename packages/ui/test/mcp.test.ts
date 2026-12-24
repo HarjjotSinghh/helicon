@@ -129,6 +129,7 @@ describe("the MCP server form", () => {
     assert.equal(splitCommandLine("npx 'open"), null);
     assert.deepEqual(splitCommandLine("run my\\ folder C:\\tools\\mcp.exe"), ["run", "my folder", "C:\\tools\\mcp.exe"]);
     assert.deepEqual(splitCommandLine("run my\\\tfolder end\\"), ["run", "my\tfolder", "end\\"]);
+    assert.deepEqual(splitCommandLine("npx --root C:\\work\\ --out=D:\\ .\\src\\ --verbose"), ["npx", "--root", "C:\\work\\", "--out=D:\\", ".\\src\\", "--verbose"]);
     const split = withSplitCommand({ ...emptyMcpDraft(), command: "npx -y @scope/server" });
     assert.equal(split.command, "npx");
     assert.deepEqual(split.args.map((arg) => arg.text), ["-y", "@scope/server"]);

@@ -196,6 +196,9 @@ export function draftOfFound(found: AgentMcpServer): McpDraft {
   };
 }
 
+/** The start of a Windows path, on its own or after `--flag=`. */
+const WINDOWS_PATH = /^(?:[^\s=]*=)?(?:[A-Za-z]:|%[^%]+%|\.{0,2}\\)/;
+
 /** Splits a command line the way a shell would, without expanding anything. Null when a quote is left open. */
 export function splitCommandLine(line: string): string[] | null {
   const words: string[] = [];
@@ -214,8 +217,8 @@ export function splitCommandLine(line: string): string[] | null {
     } else if (c === '"' || c === "'") {
       quote = c;
       word ??= "";
-    } else if (c === "\\" && /\s/.test(line[i + 1] ?? "")) {
-      // Any other backslash is taken for part of a Windows path.
+    } else if (c === "\\" && /\s/.test(line[i + 1] ?? "") && !WINDOWS_PATH.test(word ?? "")) {
+      // Any other backslash is taken for part of a Windows path, like the one `C:\work\` ends with.
       word = (word ?? "") + line[++i]!;
     } else if (/\s/.test(c)) {
       if (word !== null) {
