@@ -1,11 +1,12 @@
-import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowLineDownIcon, ArrowSquareOutIcon, ArrowsClockwiseIcon, CheckCircleIcon, MinusIcon, PencilSimpleIcon, PlusIcon, ScrollIcon, SignInIcon, TrashIcon, WarningIcon } from "../ui/icons.js";
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowLineDownIcon, ArrowSquareOutIcon, ArrowsClockwiseIcon, CaretRightIcon, CheckCircleIcon, MinusIcon, PencilSimpleIcon, PlusIcon, ScrollIcon, SignInIcon, TrashIcon, WarningIcon } from "../ui/icons.js";
 import { useEffect, useState } from "react";
 import { useApp, useController, useNow } from "../../app/context.js";
 import { useOverlayDragProps } from "../../app/frame.js";
-import { modelDisplayName } from "../../model/format.js";
+import { modelDisplayName, plural } from "../../model/format.js";
 import type { HeliconController } from "../../model/controller.js";
 import { CODE_THEMES, ZOOM_MAX, ZOOM_MIN, type AccountLoginState, type CodeTheme, type GroupBy, type ThemePref } from "../../model/store.js";
-import type { AccountView, ApprovalMode, ReasoningEffort } from "../../types.js";
+import { mcpAttention, mcpKey } from "../../model/mcp.js";
+import type { AccountView, ApprovalMode, McpScope, ReasoningEffort } from "../../types.js";
 import { LEVELS, MODES } from "../composer/Composer.js";
 import { CODE_THEME_LABELS, updateSummary } from "../sidebar/Sidebar.js";
 import { Modal } from "../ui/overlays.js";
@@ -228,6 +229,8 @@ function DeviceLoginModal(props: { login: AccountLoginState | null; controller: 
   );
 }
 
+const EVERY_PROJECT: McpScope = { cwd: "", account: null };
+
 /** Everything Helicon lets you set, in one place: the menus around the app are shortcuts into this. */
 export function SettingsPage() {
   const controller = useController();
@@ -250,6 +253,8 @@ export function SettingsPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [renaming, setRenaming] = useState<AccountView | null>(null);
   const [removing, setRemoving] = useState<AccountView | null>(null);
+  const mcp = useApp((s) => s.mcp[mcpKey(EVERY_PROJECT)]?.listing ?? null);
+  const mcpProblems = mcpAttention(mcp).length;
   const now = useNow(60_000);
   const busy = updates?.status === "checking" || updates?.status === "downloading" || updates?.status === "installing";
   const drag = useOverlayDragProps();
@@ -257,6 +262,7 @@ export function SettingsPage() {
 
   useEffect(() => {
     void controller.loadAccounts();
+    void controller.mcp.open(EVERY_PROJECT);
   }, [controller]);
 
   return (
@@ -274,6 +280,20 @@ export function SettingsPage() {
       </header>
 
       <div className="mx-auto w-full min-w-0 max-w-[720px] px-4 pb-16 @min-[520px]:px-6">
+        {mcpProblems > 0 ? (
+          <button
+            type="button"
+            onClick={() => controller.navigate({ kind: "mcp", cwd: null })}
+            className="mt-5 flex w-full items-center gap-2.5 rounded-2xl bg-warn-soft px-4 py-2.5 text-left text-sm text-warn-text transition-[box-shadow] duration-150 hover:shadow-[0_0_0_1px_var(--warn-line)]"
+          >
+            <WarningIcon size={15} className="shrink-0" />
+            <span className="min-w-0 flex-1">
+              {plural(mcpProblems, "MCP server needs", "MCP servers need")} attention
+            </span>
+            <CaretRightIcon size={12} className="shrink-0" />
+          </button>
+        ) : null}
+
         <Section title="Appearance">
           <Row label="Theme" description="Light, dark, or whatever this device is set to.">
             <Pick value={prefs.theme} options={THEMES} onChange={(value) => controller.setTheme(value)} />
@@ -364,6 +384,21 @@ export function SettingsPage() {
               ]}
               onChange={(value) => controller.setEffort(value)}
             />
+          </Row>
+        </Section>
+
+        <Section title="Tools">
+          <Row label="MCP servers" description="Tools and data that Muse Code can use in your threads. See which work, turn them on or off, and sign in.">
+            <div className="flex items-center gap-3">
+              {mcp && mcp.servers.length > 0 ? (
+                <p className="text-xs text-subtle tabular-nums">
+                  {mcp.servers.filter((server) => server.enabled).length} of {mcp.servers.length} on
+                </p>
+              ) : null}
+              <Button size="sm" onClick={() => controller.navigate({ kind: "mcp", cwd: null })}>
+                Manage
+              </Button>
+            </div>
           </Row>
         </Section>
 
