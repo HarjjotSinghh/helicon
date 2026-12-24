@@ -473,6 +473,34 @@ describe("signing in to a server", () => {
     await muse.service.close();
   });
 
+  it("lets no sign-in start while its server is changed, and signs out only once a stopped one is gone", async () => {
+    const muse = fakeMuse({ user: remote });
+    const starting = assert.rejects(muse.service.login("", null, "remote"), /signed out/);
+    await tick();
+    const child = muse.logins[0]!;
+    child.kill = () => void (child.killed = true);
+    const leaving = muse.service.logout("", null, "remote");
+    await starting;
+    await tick();
+    assert.ok(!muse.ran.some((args) => args[1] === "logout"), "the stopped sign-in could still save itself");
+    await assert.rejects(muse.service.login("", null, "remote"), { status: 409 });
+    child.emit("close", null);
+    await leaving;
+    assert.ok(muse.ran.some((args) => args[1] === "logout"));
+
+    let during: Promise<void> | null = null;
+    muse.state.beforeWrite = () => (during ??= assert.rejects(muse.service.login("", null, "remote"), { status: 409 }));
+    await muse.service.update("", null, "remote", { transport: "http", name: "remote", url: "https://other.example.com/mcp" }, undefined);
+    assert.ok(during);
+    await during;
+    muse.state.beforeWrite = null;
+    const again = assert.rejects(muse.service.login("", null, "remote"), /was cancelled/);
+    await tick();
+    assert.equal(muse.logins.length, 2, "it can start again afterwards");
+    await muse.service.close();
+    await again;
+  });
+
   it("reports why a sign-in could not start or finish", async () => {
     const muse = fakeMuse({ user: remote }, { loginTimeoutMs: 10 });
     const starting = muse.service.login("", null, "remote");
