@@ -1009,9 +1009,57 @@ describe("HeliconController", () => {
     const { controller, stop } = await started(client);
     await controller.loadThread("s1");
     client.settingErrors = [new HeliconError("not loaded", 409, "sessionNotLoaded")];
-    await Promise.all([controller.setModel("first-choice"), controller.setModel("second-choice")]);
+    const both = [controller.setModel("first-choice"), controller.setModel("second-choice")];
+    assert.deepEqual(client.models, ["first-choice", "second-choice"], "a newer choice does not wait for an older one");
+    await Promise.all(both);
     assert.equal(client.models.at(-1), "second-choice");
     assert.equal(controller.store.get().threads["s1"]!.fold.meta.modelId, "second-choice");
+    stop();
+  });
+
+  it("goes back to the model Muse last accepted when two changes in a row fail", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    const model = () => controller.store.get().threads["s1"]!.fold.meta.modelId;
+    await controller.setModel("accepted");
+    client.settingErrors = [new Error("no"), new Error("no")];
+    await Promise.all([controller.setModel("first-choice"), controller.setModel("second-choice")]);
+    assert.equal(model(), "accepted");
+
+    const answers: ((error?: Error) => void)[] = [];
+    client.setSessionModel = () => new Promise((resolve, reject) => answers.push((error) => (error ? reject(error) : resolve())));
+    const both = [controller.setModel("slow"), controller.setModel("refused")];
+    answers[1]!(new Error("no"));
+    await both[1];
+    assert.equal(model(), "accepted");
+    answers[0]!();
+    await both[0];
+    assert.equal(model(), "slow", "an older change accepted after the newer one failed is what the thread runs on");
+    stop();
+  });
+
+  it("does not bring back an older permission choice after YOLO was switched on", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    client.settingErrors = [new HeliconError("not loaded", 409, "sessionNotLoaded")];
+    const load = client.loadTranscript.bind(client);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    client.loadTranscript = async () => {
+      await held;
+      return load();
+    };
+    const choice = controller.setMode("promptUnmatched");
+    await flushMicrotasks();
+    await controller.setYoloEnabled(true);
+    release();
+    await choice;
+    await flushMicrotasks();
+    const asked = client.approvalModes.filter(({ sessionId }) => sessionId === "s1").map(({ mode }) => mode);
+    assert.deepEqual([asked.lastIndexOf("promptUnmatched"), asked.at(-1)], [0, "allowAll"]);
+    assert.equal(controller.store.get().threads["s1"]!.fold.meta.approvalMode, "allowAll");
     stop();
   });
 

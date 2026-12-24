@@ -277,6 +277,16 @@ const TASK_FAILURES: Record<TaskAction, string> = {
   stopAll: "Could not stop the background tasks",
 };
 
+interface SettingChanges {
+  open: number;
+  /** Changes are numbered from 1: the newest one, the newest one that failed, and the newest one Muse accepted. */
+  latest: number;
+  failed: number;
+  acceptedAt: number;
+  shown: string | null;
+  accepted: string | null;
+}
+
 export class HeliconController {
   readonly store: Store<AppState>;
   private readonly pending = new Map<string, ViewEvent[]>();
@@ -1661,45 +1671,60 @@ export class HeliconController {
 
   // ---------------------------------------------------------------- composer settings
 
-  /** The last change still under way for each thread and setting. */
-  private readonly settingChanges = new Map<string, Promise<void>>();
+  /** The changes still under way for each thread and setting, and what Muse last accepted. */
+  private readonly settingChanges = new Map<string, SettingChanges>();
 
   /**
-   * Changes a setting the thread already shows. A Muse that was restarted does not have the thread open, so it is
-   * loaded and asked once more; loading brings back the old value, hence `shown` again.
+   * Shows a thread's new model or permissions and asks Muse for it. A Muse that was restarted does not have the thread
+   * open, so it is loaded and asked once more, unless a newer choice was made meanwhile. When the newest choice fails,
+   * the thread goes back to what Muse last accepted.
    */
-  private async changeSetting(sessionId: string, shown: Parameters<HeliconController["patchMeta"]>[1], change: () => Promise<void>): Promise<void> {
-    // One at a time, so a choice still being asked for again cannot land after a newer one.
-    const key = `${sessionId}:${Object.keys(shown).join()}`;
-    const before = this.settingChanges.get(key);
-    const work = before
-      ? before.then(() => {
-          this.patchMeta(sessionId, shown);
-          return this.applySetting(sessionId, shown, change);
-        })
-      : this.applySetting(sessionId, shown, change);
-    const settled = work.catch(() => undefined);
-    this.settingChanges.set(key, settled);
+  private async changeSetting(sessionId: string, setting: "modelId" | "approvalMode", value: string, ask: () => Promise<void>): Promise<void> {
+    const key = `${sessionId}:${setting}`;
+    const accepted = this.state.threads[sessionId]?.fold.meta[setting] ?? null;
+    const changes = this.settingChanges.get(key) ?? { open: 0, latest: 0, failed: 0, shown: value, accepted, acceptedAt: 0 };
+    this.settingChanges.set(key, changes);
+    const show = (next: string | null) => {
+      changes.shown = next;
+      this.patchMeta(sessionId, { [setting]: next });
+    };
+    const mine = ++changes.latest;
+    changes.open += 1;
+    show(value);
     try {
-      await work;
+      try {
+        await ask();
+      } catch (error) {
+        const kind = errorKind(error);
+        if (kind !== "sessionNotLoaded" && kind !== "sessionStreamMismatch") {
+          throw error;
+        }
+        await this.loadThread(sessionId);
+        // Loading brought back the old value.
+        show(changes.shown);
+        if (mine !== changes.latest) {
+          return;
+        }
+        await ask();
+      }
+      if (mine > changes.acceptedAt) {
+        changes.accepted = value;
+        changes.acceptedAt = mine;
+      }
+      if (changes.failed === changes.latest) {
+        show(changes.accepted);
+      }
+    } catch (error) {
+      if (mine === changes.latest) {
+        changes.failed = mine;
+        show(changes.accepted);
+      }
+      throw error;
     } finally {
-      if (this.settingChanges.get(key) === settled) {
+      changes.open -= 1;
+      if (changes.open === 0) {
         this.settingChanges.delete(key);
       }
-    }
-  }
-
-  private async applySetting(sessionId: string, shown: Parameters<HeliconController["patchMeta"]>[1], change: () => Promise<void>): Promise<void> {
-    try {
-      await change();
-    } catch (error) {
-      const kind = errorKind(error);
-      if (kind !== "sessionNotLoaded" && kind !== "sessionStreamMismatch") {
-        throw error;
-      }
-      await this.loadThread(sessionId);
-      this.patchMeta(sessionId, shown);
-      await change();
     }
   }
 
@@ -1718,12 +1743,9 @@ export class HeliconController {
     if (route.kind !== "thread") {
       return;
     }
-    const previous = this.state.threads[route.sessionId]?.fold.meta.modelId ?? null;
-    this.patchMeta(route.sessionId, { modelId });
     try {
-      await this.changeSetting(route.sessionId, { modelId }, () => this.client.setSessionModel(route.sessionId, modelId));
+      await this.changeSetting(route.sessionId, "modelId", modelId, () => this.client.setSessionModel(route.sessionId, modelId));
     } catch (error) {
-      this.patchMeta(route.sessionId, { modelId: previous });
       this.toast("error", "Could not switch models", errorMessage(error));
     }
   }
@@ -1740,12 +1762,9 @@ export class HeliconController {
     if (route.kind !== "thread") {
       return;
     }
-    const previous = this.state.threads[route.sessionId]?.fold.meta.approvalMode ?? null;
-    this.patchMeta(route.sessionId, { approvalMode: mode });
     try {
-      await this.changeSetting(route.sessionId, { approvalMode: mode }, () => this.client.setApprovalMode(route.sessionId, mode));
+      await this.changeSetting(route.sessionId, "approvalMode", mode, () => this.client.setApprovalMode(route.sessionId, mode));
     } catch (error) {
-      this.patchMeta(route.sessionId, { approvalMode: previous });
       this.toast("error", "Could not change permissions", errorMessage(error));
     }
   }
@@ -1869,6 +1888,14 @@ export class HeliconController {
     const ids = Object.keys(modes);
     if (ids.length === 0) {
       return;
+    }
+    for (const sessionId of ids) {
+      // A choice made before this one must not be asked for again after it.
+      const changes = this.settingChanges.get(`${sessionId}:approvalMode`);
+      if (changes) {
+        changes.latest += 1;
+        changes.shown = modes[sessionId] ?? null;
+      }
     }
     const results = await Promise.allSettled(ids.map((sessionId) => this.client.setApprovalMode(sessionId, modes[sessionId] as ApprovalMode)));
     let failed = 0;
