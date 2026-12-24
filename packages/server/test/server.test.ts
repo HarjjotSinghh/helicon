@@ -1408,10 +1408,18 @@ describe("HeliconServer", () => {
     assert.equal((await turn()).status, 500);
     assert.deepEqual(await files(), ["notes.txt"], "Muse may be reading it");
 
+    const refused = await send(base, "/api/turns", { sessionId: "s1", text: "read them", attachments: [...attachments, { name: "empty.txt", mediaType: "text/plain", base64: "=" }] });
+    assert.equal(refused.status, 400);
+    assert.deepEqual(await files(), ["notes.txt"], "the one before the refused file goes too");
+
+    connection.replies.set("turn/start", { turnId: "t1", disposition: "started" });
+    await Promise.all([turn(), turn(), turn()]);
+    assert.deepEqual((await files()).sort(), ["notes-2.txt", "notes-3.txt", "notes-4.txt", "notes.txt"], "messages sent at once share no file");
+
     starts = false;
     probe.exits[0]!({ code: 1, signal: null });
     assert.match((await turn()).json.error, /did not start/);
-    assert.deepEqual(await files(), ["notes.txt"], "no second copy stays behind");
+    assert.equal((await files()).length, 4, "no further copy stays behind");
   });
 
   it("drives goals, subagents, background tasks and workflow children", async () => {

@@ -2766,7 +2766,9 @@ export class HeliconServer {
     if (raw.length > MAX_ATTACHMENTS) {
       throw new HttpError(400, `A message takes at most ${MAX_ATTACHMENTS} files.`);
     }
-    for (const entry of raw) {
+    // For a turn that never started: sending it again writes its files again.
+    const discard = async () => void (await Promise.allSettled(paths.map((path) => rm(path, { force: true }))));
+    const prepare = async (entry: unknown) => {
       const record = asRecord(entry);
       const base64 = record ? str(record["base64"]) : null;
       const mediaType = record ? str(record["mediaType"]) : null;
@@ -2790,7 +2792,7 @@ export class HeliconServer {
           ...(width !== null && height !== null ? { width, height } : {}),
         });
         files.push({ name, mediaType, kind: "image", width, height, bytes });
-        continue;
+        return;
       }
       if (!cwd) {
         throw new HttpError(400, `${name} needs a workspace to land in.`);
@@ -2802,13 +2804,20 @@ export class HeliconServer {
       mentions.push(`@${[...ATTACHMENT_DIR, written.name].join("/")}`);
       paths.push(written.path);
       files.push({ name: written.name, mediaType, kind: "file", width, height, bytes });
+    };
+    try {
+      for (const entry of raw) {
+        await prepare(entry);
+      }
+    } catch (error) {
+      await discard();
+      throw error;
     }
     return {
       images,
       files,
       prompt: (text: string) => [text, ...mentions].filter((part) => part.length > 0).join("\n\n"),
-      // For a turn that never started: sending it again writes its files again.
-      discard: async () => void (await Promise.allSettled(paths.map((path) => rm(path, { force: true })))),
+      discard,
     };
   }
 
@@ -2819,20 +2828,19 @@ export class HeliconServer {
     const dot = name.lastIndexOf(".");
     const stem = dot > 0 ? name.slice(0, dot) : name;
     const suffix = dot > 0 ? name.slice(dot) : "";
-    let candidate = name;
-    for (let attempt = 0; attempt < 50; attempt += 1) {
-      const taken = await stat(join(directory, candidate)).then(
-        () => true,
-        () => false,
-      );
-      if (!taken) {
-        break;
+    for (let copy = 1; ; copy += 1) {
+      const candidate = copy === 1 ? name : `${stem}-${copy}${suffix}`;
+      const path = join(directory, candidate);
+      try {
+        // Never over a file that is there: another message sent at the same moment may own it, and its turn may be reading it.
+        await writeFile(path, bytes, { flag: "wx" });
+        return { name: candidate, path };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+          throw error;
+        }
       }
-      candidate = `${stem}-${attempt + 2}${suffix}`;
     }
-    const path = join(directory, candidate);
-    await writeFile(path, bytes);
-    return { name: candidate, path };
   }
 
   /**
