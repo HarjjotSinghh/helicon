@@ -233,8 +233,12 @@ interface ManagedHost {
   mcpKey: string;
   /** Those settings changed since: it takes on no more threads and closes once nothing runs on it. */
   stale: boolean;
-  /** A newer host has its place. It only keeps the threads it already holds. */
-  replaced: boolean;
+}
+
+/** One change to MCP settings. `cwd` is set when only that project's hosts are affected. */
+interface McpChange {
+  mcpKey: string;
+  cwd: string | null;
 }
 
 /** What the server knows about a session's live run, derived from the MSP view stream. */
@@ -896,6 +900,8 @@ export class HeliconServer {
   /** Runs while a host waits to be replaced for new MCP settings. */
   private staleTimer: NodeJS.Timeout | null = null;
   private replacedHosts = 0;
+  /** Every change to MCP settings, for the hosts that were starting when it was made. */
+  private readonly mcpChanges: McpChange[] = [];
 
   constructor(options: ServerOptions = {}) {
     this.options = {
@@ -3006,11 +3012,11 @@ export class HeliconServer {
     const goalSeqAtStart = this.liveFor(sessionId).goalSeq;
     const found = this.store.findSession(sessionId);
     const holder = this.hosts.get(this.sessionHosts.get(sessionId) ?? "");
-    if (holder?.replaced && this.hostIdle(holder)) {
+    if (holder?.stale && this.hostIdle(holder)) {
       this.retireHost(holder);
     }
-    // Until a replaced host closes, no other host can load the threads it holds.
-    const host = holder?.replaced && this.hosts.has(holder.key) ? holder : await this.hostFor(found?.cwd ?? "", found?.session.accountId ?? null);
+    // Until a host with older MCP settings closes, no other host can load the threads it holds.
+    const host = holder?.stale && this.hosts.has(holder.key) ? holder : await this.hostFor(found?.cwd ?? "", found?.session.accountId ?? null);
     const manager = host.manager;
     let readOnly = false;
     let readOnlyReason: string | null = null;
@@ -3428,14 +3434,17 @@ export class HeliconServer {
     }
     const startup = this.spawnHost(key, cwd, accountId);
     this.starting.set(key, startup);
+    let host: ManagedHost;
     try {
-      return await startup;
+      host = await startup;
     } finally {
       this.starting.delete(key);
     }
+    return host.stale ? this.hostFor(cwd, accountId) : host;
   }
 
   private async spawnHost(key: string, cwd: string, accountId: string | null): Promise<ManagedHost> {
+    const settled = this.mcpChanges.length;
     const mcpKey = await this.mcpKey(cwd, accountId);
     let target = await this.serveTargetFor(cwd, accountId);
     let handle = this.options.hostFactory(target);
@@ -3491,11 +3500,14 @@ export class HeliconServer {
       activity,
       mcpKey,
       stale: false,
-      replaced: false,
     };
     manager.onNotification((notification) => this.forward(managed.key, notification));
     handle.onExit?.((exit) => this.hostExited(managed, exit));
     this.hosts.set(key, managed);
+    // It may have read the MCP settings before a change made while it started.
+    for (const change of this.mcpChanges.slice(settled)) {
+      this.markStale(managed, change);
+    }
     return managed;
   }
 
@@ -3571,24 +3583,23 @@ export class HeliconServer {
    * servers are the same whichever account a thread uses, so `cwd` stands for every host of that project.
    */
   private mcpChanged(mcpKey: string, cwd: string | null): void {
-    const mark = (managed: ManagedHost) => {
-      if (cwd === null ? managed.mcpKey === mcpKey : this.hostKey(cwd, managed.accountId) === managed.key) {
-        managed.stale = true;
-        this.staleTimer ??= setInterval(() => this.retireStaleHosts(), Math.min(1000, this.options.hostQuietMs)).unref();
-      }
-    };
+    const change = { mcpKey, cwd };
+    this.mcpChanges.push(change);
     for (const managed of this.hosts.values()) {
-      mark(managed);
+      this.markStale(managed, change);
     }
-    // One still starting may have read the settings already.
-    for (const pending of this.starting.values()) {
-      void pending.then(mark, () => undefined);
+  }
+
+  private markStale(managed: ManagedHost, { mcpKey, cwd }: McpChange): void {
+    if (cwd === null ? managed.mcpKey === mcpKey : this.hostKey(cwd, managed.accountId) === managed.key) {
+      managed.stale = true;
+      this.staleTimer ??= setInterval(() => this.retireStaleHosts(), Math.min(1000, this.options.hostQuietMs)).unref();
     }
   }
 
   private retireStaleHosts(): void {
     const stale = [...this.hosts.values()].filter((managed) => managed.stale);
-    if (!stale.length && !this.starting.size) {
+    if (!stale.length) {
       clearInterval(this.staleTimer ?? undefined);
       this.staleTimer = null;
     }
@@ -3625,7 +3636,6 @@ export class HeliconServer {
     const previous = managed.key;
     this.hosts.delete(previous);
     managed.key = `${previous}::replaced-${++this.replacedHosts}`;
-    managed.replaced = true;
     this.hosts.set(managed.key, managed);
     for (const [sessionId, key] of this.sessionHosts) {
       if (key === previous) {

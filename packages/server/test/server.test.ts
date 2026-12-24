@@ -3538,13 +3538,15 @@ describe("MCP servers", () => {
     connections[0]!.handler!({ method: "turn/started", params: { sessionId: "s1", turnId: "t1" } });
     await send(base, "/api/mcp/servers", { cwd: project, name: "docs", enabled: false }, "PATCH");
 
+    assert.equal((await send(base, "/api/sessions/s1/resume", {})).json.readOnly, false);
+    assert.deepEqual([started, resumes(0)], [1, 1], "opening the running thread stays with the host that holds it");
     assert.equal((await send(base, "/api/sessions", { cwd: project })).status, 200);
     assert.equal(started, 2, "the new thread has a host with the new settings");
     assert.equal((await send(base, "/api/sessions", { cwd: project })).status, 200);
     assert.equal(started, 2, "and so has the one after it");
     const held = (await send(base, "/api/sessions/s1/resume", {})).json;
     assert.equal(held.readOnly, false);
-    assert.deepEqual([resumes(0), resumes(1)], [1, 0], "the host running the thread still answers for it");
+    assert.deepEqual([resumes(0), resumes(1)], [2, 0], "the host running the thread still answers for it");
     await new Promise((r) => setTimeout(r, 200));
     assert.deepEqual(closed, [], "the running turn is left alone");
 
@@ -3558,12 +3560,14 @@ describe("MCP servers", () => {
   it("does not start a thread on a host that was still starting when the servers changed", async () => {
     let started = 0;
     const gate: { open: () => void } = { open: () => undefined };
-    const connection = new FakeConnection();
+    const connections = [new FakeConnection(), new FakeConnection()];
     let sessions = 0;
-    connection.replies.set("session/start", () => ({ session: { sessionId: `s${++sessions}` } }));
-    const { base, project } = await withMuse(connection, {
+    for (const connection of connections) {
+      connection.replies.set("session/start", () => ({ session: { sessionId: `s${++sessions}` } }));
+    }
+    const { base, project } = await withMuse(connections[0], {
       hostFactory: (target) => {
-        const handle = fakeFactory(connection)(target);
+        const handle = fakeFactory(connections[started]!)(target);
         return ++started > 1 ? handle : { ...handle, start: () => new Promise((done) => (gate.open = () => done({ initializeResult: {} }))) };
       },
     });
@@ -3574,5 +3578,7 @@ describe("MCP servers", () => {
     await new Promise((r) => setTimeout(r, 50));
     gate.open();
     assert.deepEqual([(await before).status, (await later).status, started], [200, 200, 2]);
+    const starts = connections.map(({ calls }) => calls.filter((sent) => sent.method === "session/start").length);
+    assert.deepEqual(starts, [0, 2], "neither thread starts with the old servers");
   });
 });
