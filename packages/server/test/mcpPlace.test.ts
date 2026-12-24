@@ -66,6 +66,19 @@ describe("replacing a settings file", () => {
     assert.ok((await lstat(join(dir, "settings.json"))).isSymbolicLink());
   });
 
+  it("follows a linked folder before going up from it", posix, async () => {
+    for (const write of [replaceFile, (file: string, previous: string | null, next: string) => shell("/", "/").write(file, previous, next)]) {
+      const dir = await folder();
+      await mkdir(join(dir, "config"));
+      await mkdir(join(dir, "other", "nested"), { recursive: true });
+      await symlink("../other/nested", join(dir, "config", "linked"));
+      await symlink("linked/../target.json", join(dir, "config", "settings.json"));
+      await write(join(dir, "config", "settings.json"), null, "new");
+      assert.equal(await readFile(join(dir, "other", "target.json"), "utf8"), "new");
+      assert.equal(await readFile(join(dir, "config", "settings.json"), "utf8"), "new");
+    }
+  });
+
   it("refuses links that lead in a circle", posix, async () => {
     const dir = await folder();
     await symlink("b", join(dir, "a"));

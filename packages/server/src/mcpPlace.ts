@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, readlink, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, isAbsolute, sep } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { decodeCliOutput } from "@helicon/daemon";
 import { McpInputError } from "./mcp.js";
@@ -137,7 +137,8 @@ async function followLinks(path: string): Promise<string> {
     if (link === null) {
       return file;
     }
-    file = resolve(await realpath(dirname(file)), link);
+    // Left as written: a `..` after a linked folder means that folder's real parent, which only the file system knows.
+    file = isAbsolute(link) ? link : `${await realpath(dirname(file))}${sep}${link}`;
   }
   throw new Error(`${path} leads through too many links.`);
 }
