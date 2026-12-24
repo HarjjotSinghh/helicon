@@ -4,6 +4,7 @@ import {
   MASK,
   McpInputError,
   maskArgs,
+  maskText,
   maskUrl,
   mcpListError,
   parseMcpInput,
@@ -50,6 +51,34 @@ describe("masking what Muse prints as it is", () => {
     assert.equal(maskUrl("https://me:pw@mcp.example.com/mcp").text, `https://${MASK}@mcp.example.com/mcp`);
     assert.equal(maskUrl(`https://mcp.example.com/s/${FAKE_KEY}/mcp`).text, `https://mcp.example.com/s/${MASK}/mcp`);
     assert.equal(maskUrl("postgresql://admin:hunter2@localhost/db").text, `postgresql://${MASK}@localhost/db`);
+  });
+
+  it("masks a secret in a message by the name in front of it", () => {
+    for (const [said, expected] of [
+      ["failed to connect with --password hunter2", `failed to connect with --password ${MASK}`],
+      ['ran server --password "hunter 2" --port 80', `ran server --password "${MASK}" --port 80`],
+      ["Authorization: Bearer hunter2 was refused", `Authorization: Bearer ${MASK} was refused`],
+      ["sent Bearer hunter2.", `sent Bearer ${MASK}.`],
+      ['["--token","hunter2","--port","80"]', `["--token","${MASK}","--port","80"]`],
+      ['{"password":"hunter2","port":1}', `{"password":"${MASK}","port":1}`],
+      ["DB_PASSWORD=hunter2 server", `DB_PASSWORD=${MASK} server`],
+      ["GET /mcp?token=hunter2&page=1 404", `GET /mcp?token=${MASK}&page=1 404`],
+    ] as const) {
+      assert.equal(maskText(said), expected);
+    }
+  });
+
+  it("leaves messages without a secret as they are", () => {
+    for (const said of [
+      "invalid_token: The access token expired",
+      'Bearer error="invalid_token", scope="read"',
+      "a value is required for '--token <TOKEN>'",
+      "--password --port 80",
+      "Authorization: Bearer ${API_TOKEN}",
+      "connection refused: 127.0.0.1:80",
+    ]) {
+      assert.equal(maskText(said), said);
+    }
   });
 });
 

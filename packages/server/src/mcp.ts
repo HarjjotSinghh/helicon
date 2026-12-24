@@ -49,7 +49,8 @@ function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
 }
 
-const SECRET_NAME = /(?:^|[-_.])(?:api[-_]?key|key|token|secret|password|passwd|pwd|auth|authorization|bearer|credentials?|pat|dsn)$/i;
+const SECRET_WORDS = "(?:api[-_]?key|key|token|secret|password|passwd|pwd|auth|authorization|bearer|credentials?|pat|dsn)";
+const SECRET_NAME = new RegExp(`(?:^|[-_.])${SECRET_WORDS}$`, "i");
 /** A bare `${NAME}` points at a secret without being one. */
 const REFERENCE = /^(?:(?:Bearer|Basic|Token) )?\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*\}$/;
 /** Prefixes the common services give their keys, and JSON web tokens. */
@@ -137,12 +138,39 @@ export function maskArgs(args: string[]): McpArg[] {
   });
 }
 
+/** The value after a secret's name: an optional scheme, then a quoted string or everything up to a space. */
+const SECRET_VALUE = `((?:(?:Bearer|Basic|Token|Digest|ApiKey)\\s+)?)("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|\\S+)`;
+/** `--password x`, `"--password", "x"`, `password=x` and `X-Api-Key: x`, but not an error code like `invalid_token: ...`. */
+const NAMED_SECRET = new RegExp(
+  `(?<![A-Za-z0-9_.?&-])(?!(?:invalid|missing|expired|unsupported)[-_])` +
+    `((?:--?(?:[A-Za-z0-9]+[-_.]+)*${SECRET_WORDS}(?:["'\`]?\\s*[=:,]\\s*|["'\`]?\\s+(?![-<[]))` +
+    `|[-_.]*(?:[A-Za-z0-9]+[-_.]+)*${SECRET_WORDS}["'\`]?\\s*[=:]\\s*))${SECRET_VALUE}`,
+  "gi",
+);
+/** The same in the query of an address, where the value ends at the next `&`. */
+const QUERY_SECRET = new RegExp(`([?&](?:[A-Za-z0-9]+[-_.]+)*${SECRET_WORDS}=)([^&#\\s"'\`<>]+)`, "gi");
+/** `Bearer x` on its own, but not `Bearer token` or the `Bearer error="..."` a server answers with. */
+const BEARER = /\b(Bearer\s+)(?!token\b|auth|scheme\b|[a-z_]+=")([^\s"'`<>]+)/gi;
+
+function maskValue(value: string): string {
+  const quote = /^(["']).*\1$/s.exec(value)?.[1] ?? "";
+  if (quote) {
+    return REFERENCE.test(value.slice(1, -1)) ? value : `${quote}${MASK}${quote}`;
+  }
+  const [, body = "", end = ""] = /^(.*?)([.,;:!?"'`)\]}]*)$/s.exec(value) ?? [];
+  return !body || REFERENCE.test(body) || REFERENCE.test(`${body}}`) ? value : `${MASK}${end}`;
+}
+
 /** Something Muse wrote about a server, with any key in it masked. */
 export function maskText(text: string): string {
-  return text.replace(/[^\s"'`<>()]+/g, (word) => {
-    const [, body = "", end = ""] = /^(.*?)([.,;:!?]*)$/s.exec(word) ?? [];
-    return `${maskArgs([body])[0]!.text}${end}`;
-  });
+  return text
+    .replace(QUERY_SECRET, (whole, name: string, value: string) => (REFERENCE.test(decode(value)) ? whole : `${name}${MASK}`))
+    .replace(NAMED_SECRET, (_, name: string, scheme: string, value: string) => `${name}${scheme}${maskValue(value)}`)
+    .replace(BEARER, (_, scheme: string, value: string) => `${scheme}${maskValue(value)}`)
+    .replace(/[^\s"'`<>()]+/g, (word) => {
+      const [, body = "", end = ""] = /^(.*?)([.,;:!?]*)$/s.exec(word) ?? [];
+      return `${maskArgs([body])[0]!.text}${end}`;
+    });
 }
 
 /** The servers in `muse mcp list --json`, or null when the output is not that. */
