@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { McpFileChanged, defaultRun, directPlace, replaceFile, shellPlace, type McpPlace } from "../src/mcpPlace.js";
+import { McpFileChanged, defaultRun, directPlace, replaceFile, runWithin, shellPlace, type McpPlace } from "../src/mcpPlace.js";
 
 const posix = { skip: process.platform === "win32" ? "needs a POSIX shell" : false };
 const folder = () => mkdtemp(join(tmpdir(), "helicon-place-"));
@@ -25,6 +25,17 @@ function shell(home: string, project: string, muse: string[] = ["muse"]): McpPla
     headless: true,
   });
 }
+
+describe("running a command", () => {
+  it("gives up on time, even when the program ignores being stopped", posix, async () => {
+    const started = Date.now();
+    const result = await runWithin(300)("sh", ["-c", "trap '' TERM; echo begun; sleep 3 & wait; sleep 3"], {});
+    assert.ok(Date.now() - started < 2_000);
+    assert.equal(result.exitCode, 255);
+    assert.equal(result.stdout.trim(), "begun");
+    assert.match(result.stderr, /did not finish/);
+  });
+});
 
 describe("replacing a settings file", () => {
   it("writes a new file only its owner can read, and leaves nothing else behind", posix, async () => {

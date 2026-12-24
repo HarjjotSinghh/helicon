@@ -29,34 +29,45 @@ export interface RunOptions {
 export type RunFn = (command: string, args: string[], options: RunOptions) => Promise<RunResult>;
 
 const RUN_TIMEOUT_MS = 30_000;
+/** How long a program that was asked to stop gets before it is made to. */
+const KILL_AFTER_MS = 2_000;
 
-/** Runs a short command. Never rejects: a program that is not there comes back as `missing`. */
-export const defaultRun: RunFn = (command, args, options) =>
-  new Promise((resolvePromise) => {
-    const stdout: Buffer[] = [];
-    const stderr: Buffer[] = [];
-    let timedOut = false;
-    const child = spawn(command, args, { cwd: options.cwd, env: options.env ?? process.env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill();
-    }, RUN_TIMEOUT_MS);
-    const finish = (exitCode: number, missing: boolean, failure?: string) => {
-      clearTimeout(timer);
-      resolvePromise({
-        stdout: decodeCliOutput(Buffer.concat(stdout)),
-        stderr: failure ?? decodeCliOutput(Buffer.concat(stderr)),
-        exitCode,
-        missing,
-      });
-    };
-    child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
-    child.on("error", (error: NodeJS.ErrnoException) => finish(127, error.code === "ENOENT", error.message));
-    child.on("close", (code) => finish(code ?? 255, false, timedOut ? "It did not finish within 30 seconds." : undefined));
-    child.stdin.on("error", () => undefined);
-    child.stdin.end(options.input ?? "");
-  });
+/** Runs a short command and gives up after `limitMs`, also on a program that ignores being told to stop. Never rejects. */
+export const runWithin =
+  (limitMs: number): RunFn =>
+  (command, args, options) =>
+    new Promise((resolvePromise) => {
+      const stdout: Buffer[] = [];
+      const stderr: Buffer[] = [];
+      const child = spawn(command, args, { cwd: options.cwd, env: options.env ?? process.env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+      const finish = (exitCode: number, missing: boolean, failure?: string) => {
+        clearTimeout(timer);
+        resolvePromise({
+          stdout: decodeCliOutput(Buffer.concat(stdout)),
+          stderr: failure ?? decodeCliOutput(Buffer.concat(stderr)),
+          exitCode,
+          missing,
+        });
+      };
+      const timer = setTimeout(() => {
+        finish(255, false, `It did not finish within ${Math.round(limitMs / 1000)} seconds.`);
+        child.kill();
+        const force = setTimeout(() => child.kill("SIGKILL"), KILL_AFTER_MS);
+        child.once("exit", () => clearTimeout(force));
+        // Something it started can hold its output open long after it is gone.
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, limitMs);
+      child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
+      child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
+      child.on("error", (error: NodeJS.ErrnoException) => finish(127, error.code === "ENOENT", error.message));
+      child.on("close", (code) => finish(code ?? 255, false));
+      child.stdin.on("error", () => undefined);
+      child.stdin.end(options.input ?? "");
+    });
+
+/** Runs a short command. A program that is not there comes back as `missing`. */
+export const defaultRun: RunFn = runWithin(RUN_TIMEOUT_MS);
 
 /** A running `muse mcp login`: readable output, a stdin for a pasted address, and a way to stop it. */
 export interface McpLoginChild {
