@@ -1890,11 +1890,12 @@ export class HeliconServer {
       if (effort !== undefined && effort !== null && !isReasoningEffort(effort)) {
         throw new HttpError(400, "Unknown reasoningEffort.");
       }
+      // Before the host is chosen: one with older MCP settings may close while large files are written.
+      const prepared = await this.prepareAttachments(this.store.findSession(sessionId)?.cwd ?? "", files);
       const manager = await this.managerForSession(sessionId);
       if (typeof effort === "string") {
         await this.applyEffort(manager, sessionId, effort);
       }
-      const prepared = await this.prepareAttachments(this.store.findSession(sessionId)?.cwd ?? "", files);
       this.wake(sessionId);
       const ack = await manager.sendTurn(sessionId, prepared.prompt(text), {
         displayText: str(body["displayText"]) ?? undefined,
