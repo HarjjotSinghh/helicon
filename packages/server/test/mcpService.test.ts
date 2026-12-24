@@ -298,6 +298,27 @@ describe("checking which servers start", () => {
     assert.equal((await muse.service.check("/work/app", null)).statuses["good"]!.state, "ready");
   });
 
+  it("gives up on a Muse that stops answering, and closes it", async () => {
+    for (const silent of ["session/start", "mcpServer/readStartupNotices", "mcpServer/readInventory"]) {
+      const closed = { count: 0 };
+      const probe = probing([], closed);
+      const muse = fakeMuse(
+        {},
+        {
+          checkTimeoutMs: 20,
+          probe: async (...args) => {
+            const { connection, ...rest } = await probe(...args);
+            const answer = (method: string, params?: Record<string, unknown>) =>
+              method === silent ? new Promise<never>(() => undefined) : connection.command(method, params);
+            return { ...rest, connection: { ...connection, command: answer, request: answer } as never };
+          },
+        },
+      );
+      assert.match((await muse.service.check("/work/app", null)).error!, /did not answer in time/, silent);
+      assert.equal(closed.count, 1);
+    }
+  });
+
   it("uses an empty folder of its own without a project, and removes it", async () => {
     const cwds: { cwd: string; trusted: boolean }[] = [];
     const muse = fakeMuse({}, { probe: probing(cwds, { count: 0 }) });

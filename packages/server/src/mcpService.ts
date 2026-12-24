@@ -99,6 +99,8 @@ export interface McpDeps {
 
 const CHECK_POLL_MS = 300;
 const CHECK_TIMEOUT_MS = 45_000;
+/** For questions a Muse that is up answers from memory. */
+const ANSWER_TIMEOUT_MS = 15_000;
 const LOGIN_URL_TIMEOUT_MS = 30_000;
 const LOGIN_TIMEOUT_MS = 10 * 60_000;
 /** Finished sign-ins kept so the page can still read how they ended. */
@@ -113,6 +115,19 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 function rows(value: unknown, key: string): Record<string, unknown>[] {
   const list = asRecord(value)?.[key];
   return Array.isArray(list) ? list.map(asRecord).filter((entry) => entry !== null) : [];
+}
+
+/** `work`, or an error once it has taken `ms`. */
+async function within<T>(ms: number, work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Muse Code did not answer in time.")), ms);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -407,12 +422,11 @@ export class McpService {
       probe = await this.deps.probe(cwd || empty!, accountId, empty !== null);
       this.probes.add(probe);
       const { connection } = probe;
+      const limit = this.deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS;
       const ask = (method: string, params: Record<string, unknown>) =>
-        connection.request ? connection.request(method, params) : connection.command(method, params);
-      const sessionId = await new SessionManager(connection)
-        .startSession({ workspaceRoot: probe.workspaceRoot })
-        .then((started) => started.sessionId);
-      const deadline = Date.now() + (this.deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS);
+        within(Math.min(limit, ANSWER_TIMEOUT_MS), connection.request ? connection.request(method, params) : connection.command(method, params));
+      const { sessionId } = await within(limit, new SessionManager(connection).startSession({ workspaceRoot: probe.workspaceRoot }));
+      const deadline = Date.now() + limit;
       let notices: unknown;
       for (;;) {
         notices = await ask("mcpServer/readStartupNotices", { sessionId });
