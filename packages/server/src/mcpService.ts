@@ -381,26 +381,28 @@ export class McpService {
   async remove(cwd: string, accountId: string | null, name: string): Promise<McpListing> {
     const place = await this.deps.place(cwd, accountId);
     const row = await this.row(place, cwd, name);
-    const chosen = savedLaunch(await place.read(row.file), name).revision;
+    const saved = (text: string | null) => JSON.stringify(readServerEntry(text, name));
+    const chosen = saved(await place.read(row.file));
+    /** Whether the server is still there to remove. One that was changed since is not the one that was chosen. */
+    const present = (text: string | null) => {
+      const now = saved(text);
+      if (now !== "null" && now !== chosen) {
+        throw new McpError(409, `${name} changed while it was being removed, so it was kept. Remove it again if it should still go.`);
+      }
+      return now !== "null";
+    };
     // A stored sign-in serves every project, so signing out has to stop the ones waiting in the others as well.
     const signsOut = row.auth === "logged-in" && !name.startsWith("-");
     const release = await this.holdLogins(place, name, `${name} was removed, so its sign-in was stopped.`, row.source === "project" && !signsOut ? cwd : null);
     try {
       if (signsOut) {
+        present(await place.read(row.file));
         // The stored sign-in goes with the server. One that will not go is no reason to keep the server.
         await place.muse(["mcp", "logout", name]);
         // Other projects may use this sign-in too, whatever becomes of the edit below.
         this.settingsChanged(place, cwd, SIGN_IN, [name]);
       }
-      await this.edit(place, cwd, row, [name], (text) => {
-        if (!readServerEntry(text, name)) {
-          return text ?? "";
-        }
-        if (savedLaunch(text, name).revision !== chosen) {
-          throw new McpError(409, `${name} changed while it was being removed, so it was kept. Remove it again if it should still go.`);
-        }
-        return withServerEntry(text, name, null, row.source);
-      });
+      await this.edit(place, cwd, row, [name], (text) => (present(text) ? withServerEntry(text, name, null, row.source) : (text ?? "")));
     } finally {
       release();
     }

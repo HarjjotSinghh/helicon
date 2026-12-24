@@ -500,6 +500,24 @@ describe("signing in to a server", () => {
     await muse.service.close();
   });
 
+  it("keeps a server whose other settings changed while it was being removed, still signed in", async () => {
+    const muse = fakeMuse({ user: remote });
+    const starting = assert.rejects(muse.service.login("", null, "remote"), /was removed/);
+    await tick();
+    const child = muse.logins[0]!;
+    child.kill = () => void (child.killed = true);
+    muse.state.loggedIn = ["remote"];
+    const leaving = assert.rejects(muse.service.remove("", null, "remote"), { status: 409 });
+    await starting;
+    const changed = { ...muse.saved()["remote"], headers: { "X-Team": "two" } };
+    muse.files["user"] = settings({ remote: changed });
+    child.emit("close", null);
+    await leaving;
+    assert.deepEqual(muse.saved()["remote"], changed);
+    assert.ok(!muse.ran.some((args) => args[1] === "logout"), "other projects may still use the sign-in");
+    await muse.service.close();
+  });
+
   it("lets no sign-in start while its server is changed, and signs out only once a stopped one is gone", async () => {
     const muse = fakeMuse({ user: remote });
     const starting = assert.rejects(muse.service.login("", null, "remote"), /signed out/);
