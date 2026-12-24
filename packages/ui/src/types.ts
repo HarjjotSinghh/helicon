@@ -646,6 +646,8 @@ export interface McpListing {
   /** Whether other agents' servers can be offered here. */
   agents: boolean;
   check: McpCheck | null;
+  /** What did not go along with the change just made, for people. */
+  notice?: string;
 }
 
 /** Which Muse settings are meant: an account's, seen from one project or from none (`cwd` empty). */

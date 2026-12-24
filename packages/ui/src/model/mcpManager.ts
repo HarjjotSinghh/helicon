@@ -203,8 +203,8 @@ export class McpManager {
     const busy = mcpBusyKey(scope, name);
     this.host.setBusy(busy, true);
     try {
-      await this.mutate(scope, run);
-      this.host.toast("success", done);
+      const { notice } = await this.mutate(scope, run);
+      this.host.toast(notice ? "info" : "success", done, notice);
       return true;
     } catch (error) {
       this.host.toast("error", failed, errorMessage(error));

@@ -55,6 +55,8 @@ export interface McpListing {
   /** Whether other agents' servers can be offered here. */
   agents: boolean;
   check: McpCheck | null;
+  /** What did not go along with the change just made, for people. */
+  notice?: string;
 }
 
 export interface McpLoginView {
@@ -394,11 +396,12 @@ export class McpService {
     // A stored sign-in serves every project, so signing out has to stop the ones waiting in the others as well.
     const signsOut = row.auth === "logged-in" && !name.startsWith("-");
     const release = await this.holdLogins(place, name, `${name} was removed, so its sign-in was stopped.`, row.source === "project" && !signsOut ? cwd : null);
+    let signedOut = true;
     try {
       if (signsOut) {
         present(await place.read(row.file));
         // The stored sign-in goes with the server. One that will not go is no reason to keep the server.
-        await place.muse(["mcp", "logout", name]);
+        signedOut = (await place.muse(["mcp", "logout", name])).exitCode === 0;
         // Other projects may use this sign-in too, whatever becomes of the edit below.
         this.settingsChanged(place, cwd, SIGN_IN, [name]);
       }
@@ -406,7 +409,8 @@ export class McpService {
     } finally {
       release();
     }
-    return this.changed(place, cwd, row, [name]);
+    const listing = await this.changed(place, cwd, row, [name]);
+    return signedOut ? listing : { ...listing, notice: "Muse Code could not sign out of it. To try again, add the server back under the same name." };
   }
 
   async logout(cwd: string, accountId: string | null, name: string): Promise<McpListing> {

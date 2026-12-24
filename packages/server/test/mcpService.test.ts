@@ -32,7 +32,7 @@ function fakeMuse(files: Record<string, string>, over: Partial<McpDeps> = {}) {
   const ran: string[][] = [];
   const changes: (string | null)[] = [];
   const logins: LoginChild[] = [];
-  const state = { headless: false, loggedIn: [] as string[], beforeWrite: null as (() => void) | null, muse: null as RunResult | null };
+  const state = { headless: false, loggedIn: [] as string[], beforeWrite: null as (() => void) | null, logoutFails: false, muse: null as RunResult | null };
   const place: McpPlace = {
     key: "local:",
     label: "this computer",
@@ -40,7 +40,7 @@ function fakeMuse(files: Record<string, string>, over: Partial<McpDeps> = {}) {
     muse: async (args) => {
       ran.push(args);
       if (args[1] !== "list") {
-        return ok("");
+        return { ...ok(""), exitCode: state.logoutFails && args[1] === "logout" ? 1 : 0 };
       }
       if (state.muse) {
         return state.muse;
@@ -483,6 +483,15 @@ describe("signing in to a server", () => {
     await starting;
     assert.equal(muse.logins[0]!.killed, true);
     await muse.service.close();
+  });
+
+  it("says so when a removed server's sign-in stays behind", async () => {
+    const muse = fakeMuse({ user: settings({ one: { url: "https://one.example.com/mcp" }, two: { url: "https://two.example.com/mcp" } }) });
+    muse.state.loggedIn = ["one", "two"];
+    assert.equal((await muse.service.remove("", null, "one")).notice, undefined);
+    muse.state.logoutFails = true;
+    assert.match((await muse.service.remove("", null, "two")).notice ?? "", /could not sign out/);
+    assert.deepEqual(muse.saved(), {});
   });
 
   it("keeps a server that was replaced by another of the same name while it was being removed", async () => {
