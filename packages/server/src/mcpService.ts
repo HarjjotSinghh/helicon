@@ -105,6 +105,8 @@ const LOGIN_URL_TIMEOUT_MS = 30_000;
 const LOGIN_TIMEOUT_MS = 10 * 60_000;
 /** Finished sign-ins kept so the page can still read how they ended. */
 const LOGINS_KEPT = 20;
+/** The user's own settings file, which every project uses. */
+const OWN = { source: "user", file: null } as const;
 /** Muse keeps sign-ins with the user's own settings, also those for a project's servers. */
 const SIGN_IN = { source: "user" } as const;
 
@@ -245,7 +247,8 @@ export class McpService {
   }
 
   /** Changes a settings file, once more from the start if something else wrote to it in between. */
-  private async edit(place: McpPlace, file: string | null, change: (text: string | null) => string): Promise<void> {
+  private async edit(place: McpPlace, cwd: string, row: Pick<McpRow, "source" | "file">, names: string[], change: (text: string | null) => string): Promise<void> {
+    const { file } = row;
     const key = file === null ? place.key : `file:${file}`;
     const before = this.writes.get(key) ?? Promise.resolve();
     const work = before.then(async () => {
@@ -260,6 +263,8 @@ export class McpService {
           return;
         } catch (error) {
           if (!(error instanceof McpFileChanged)) {
+            // A connection that drops after the file was replaced fails just like one that drops before.
+            this.settingsChanged(place, cwd, row, names);
             throw error;
           }
           if (attempt === 1) {
@@ -298,13 +303,13 @@ export class McpService {
     const place = await this.deps.place(cwd, accountId);
     const input = parseMcpInput(body);
     const previous = from ? await this.agentEntry(place, from) : null;
-    await this.edit(place, null, (text) => {
+    await this.edit(place, cwd, OWN, [input.name], (text) => {
       if (readServerEntry(text, input.name)) {
         throw new McpInputError(`There is already a server called ${input.name}.`);
       }
       return withServerEntry(text, input.name, serverEntry(input, previous), "user");
     });
-    return this.changed(place, cwd, { source: "user" }, [input.name]);
+    return this.changed(place, cwd, OWN, [input.name]);
   }
 
   private async agentEntry(place: McpPlace, from: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -331,7 +336,7 @@ export class McpService {
     if (row.source !== "user") {
       throw new McpError(400, `${name} comes from this project's .mcp.json. Edit it there.`);
     }
-    await this.edit(place, null, (text) => {
+    await this.edit(place, cwd, OWN, [name, input.name], (text) => {
       const previous = readServerEntry(text, name);
       if (!previous) {
         throw new McpError(404, `Muse Code no longer has a server called ${name}.`);
@@ -352,7 +357,7 @@ export class McpService {
   async setEnabled(cwd: string, accountId: string | null, name: string, enabled: boolean): Promise<McpListing> {
     const place = await this.deps.place(cwd, accountId);
     const row = await this.row(place, cwd, name);
-    await this.edit(place, row.file, (text) => {
+    await this.edit(place, cwd, row, [name], (text) => {
       const next = withServerEnabled(text, name, enabled, row.source);
       if (next === null) {
         throw new McpError(409, `${name} is not in the settings file Muse Code names for it, so Helicon left it as it is.`);
@@ -369,7 +374,7 @@ export class McpService {
       // The stored sign-in goes with the server. One that will not go is no reason to keep the server.
       await place.muse(["mcp", "logout", name]);
     }
-    await this.edit(place, row.file, (text) => (readServerEntry(text, name) ? withServerEntry(text, name, null, row.source) : (text ?? "")));
+    await this.edit(place, cwd, row, [name], (text) => (readServerEntry(text, name) ? withServerEntry(text, name, null, row.source) : (text ?? "")));
     return this.changed(place, cwd, row, [name]);
   }
 

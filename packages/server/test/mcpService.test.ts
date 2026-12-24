@@ -135,6 +135,17 @@ describe("changing Muse's MCP servers", () => {
     await assert.rejects(muse.service.remove("", null, "a"), { status: 409 });
   });
 
+  it("tells the hosts about a change that may have been saved although its answer was lost", async () => {
+    const muse = fakeMuse({ user: settings({ a: { command: "a" } }), [PROJECT_FILE]: JSON.stringify({ mcpServers: { shared: { command: "run" } } }) });
+    muse.state.beforeWrite = () => {
+      muse.files["user"] = settings({ a: { command: "a", enabled: false } });
+      throw new Error("ssh: connection lost");
+    };
+    await assert.rejects(muse.service.setEnabled("", null, "a", false), /connection lost/);
+    await assert.rejects(muse.service.setEnabled("/work/app", null, "shared", false), /connection lost/);
+    assert.deepEqual(muse.changes, [null, "/work/app"]);
+  });
+
   it("does not lose one of two changes made at once", async () => {
     const muse = fakeMuse({ user: settings({}) });
     await Promise.all(["a", "b", "c"].map((name) => muse.service.add("", null, { ...npx, name }, null)));
