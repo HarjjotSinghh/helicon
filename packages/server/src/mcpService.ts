@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { SessionManager, type CommandConnection } from "@helicon/daemon";
 import {
   McpInputError,
+  launchOf,
   maskText,
   mcpListError,
   parseMcpInput,
@@ -173,9 +174,6 @@ function lastLine(output: string): string | null {
   return lines.length ? maskText(lines[lines.length - 1]!) : null;
 }
 
-/** The parts of a saved server that kept values are taken from by position. */
-const launchOf = (entry: Record<string, unknown> | null) => JSON.stringify([entry?.["command"], entry?.["args"], entry?.["url"]]);
-
 export class McpService {
   private readonly checks = new Map<string, McpCheck>();
   /** Checks under way, with the servers that changed since each began: what it finds out about those is out of date. */
@@ -195,8 +193,11 @@ export class McpService {
 
   private async listAt(place: McpPlace, cwd: string): Promise<McpListing> {
     const servers = await this.rows(place, cwd);
+    const files = new Map(
+      await Promise.all([...new Set(servers.map(({ file }) => file))].map(async (file) => [file, await place.read(file).catch(() => null)] as const)),
+    );
     return {
-      servers: servers.map(({ file: _file, ...server }) => server),
+      servers: servers.map(({ file, ...server }) => ({ ...server, ...savedLaunch(files.get(file) ?? null, server.name) })),
       where: place.label,
       agents: place.direct,
       check: this.checks.get(checkKey(place, cwd)) ?? null,
@@ -310,23 +311,18 @@ export class McpService {
     const place = await this.deps.place(cwd, accountId);
     const input = parseMcpInput(body);
     const keeps = "keep" in input.url || input.args.some((arg) => "keep" in arg);
-    const seen = keeps ? launchOf(readServerEntry(await place.read(null), name)) : null;
     const row = await this.row(place, cwd, name);
     if (row.source !== "user") {
       throw new McpError(400, `${name} comes from this project's .mcp.json. Edit it there.`);
-    }
-    // Kept arguments go by position, which means nothing once the saved ones have moved.
-    const moved = new McpError(409, `${name} changed since this form was opened. Close it and open it again.`);
-    if (keeps && revision !== row.revision) {
-      throw moved;
     }
     await this.edit(place, null, (text) => {
       const previous = readServerEntry(text, name);
       if (!previous) {
         throw new McpError(404, `Muse Code no longer has a server called ${name}.`);
       }
-      if (keeps && launchOf(previous) !== seen) {
-        throw moved;
+      // Kept arguments go by position, which means nothing once the saved ones have moved.
+      if (keeps && launchOf(previous).revision !== revision) {
+        throw new McpError(409, `${name} changed since this form was opened. Close it and open it again.`);
       }
       if (input.name !== name && readServerEntry(text, input.name)) {
         throw new McpInputError(`There is already a server called ${input.name}.`);
@@ -550,6 +546,19 @@ export class McpService {
     }
     await Promise.all([...this.probes].map((probe) => probe.close().catch(() => undefined)));
     await Promise.all([...this.checking.values()].map(({ work }) => work.catch(() => undefined)));
+  }
+}
+
+/**
+ * How a server is reached as its settings file has it. Muse's own list trims arguments and hides the address of a
+ * server that is off, so it only stands in when the file cannot be read.
+ */
+function savedLaunch(text: string | null, name: string): Partial<McpServer> {
+  try {
+    const entry = readServerEntry(text, name);
+    return entry && (typeof entry["command"] === "string" || typeof entry["url"] === "string") ? launchOf(entry) : {};
+  } catch {
+    return {};
   }
 }
 

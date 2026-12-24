@@ -4,8 +4,8 @@ import { createHmac, randomBytes } from "node:crypto";
  * MCP servers as Muse Code has them configured: reading `muse mcp list --json`, turning one on or off,
  * and adding, changing or removing one in the settings file Muse reads.
  *
- * Nothing secret leaves this module. Muse redacts environment and header values itself but prints a server's
- * arguments and address as they are, and keys are often passed there, so those are masked here.
+ * Nothing secret leaves this module. Muse redacts environment and header values itself but not a server's
+ * arguments and address, and keys are often passed there, so those are masked here.
  */
 
 export type McpSource = "user" | "project";
@@ -174,6 +174,25 @@ export function maskText(text: string): string {
     });
 }
 
+/** What Muse prints for the address of a server that is turned off. */
+const HIDDEN_URL = "[REDACTED_URL]";
+
+/** How a server is reached, from its settings entry or Muse's own row for it, with secrets masked. */
+export function launchOf(entry: Record<string, unknown>): Pick<McpServer, "transport" | "command" | "args" | "url" | "urlMasked" | "revision"> {
+  const command = typeof entry["command"] === "string" ? entry["command"] : null;
+  const args = strings(entry["args"]);
+  const address = typeof entry["url"] === "string" ? entry["url"] : null;
+  const url = address === null ? null : address === HIDDEN_URL ? { text: MASK, masked: true } : maskUrl(address);
+  return {
+    transport: url ? "http" : "stdio",
+    command,
+    args: maskArgs(args),
+    url: url?.text ?? null,
+    urlMasked: url?.masked ?? false,
+    revision: revisionOf(command, args, address),
+  };
+}
+
 /** The servers in `muse mcp list --json`, or null when the output is not that. */
 export function parseMcpList(stdout: string): McpRow[] | null {
   const start = stdout.indexOf("{");
@@ -197,26 +216,17 @@ export function parseMcpList(stdout: string): McpRow[] | null {
     if (!row || typeof name !== "string" || !name) {
       continue;
     }
-    const command = typeof row["command"] === "string" ? row["command"] : null;
-    const args = strings(row["args"]);
-    const rawUrl = typeof row["url"] === "string" ? row["url"] : null;
-    const url = rawUrl === null ? null : maskUrl(rawUrl);
     const source = typeof row["source"] === "string" ? row["source"] : "user";
     const auth = row["auth"];
     servers.push({
       name,
       enabled: row["enabled"] !== false,
       required: row["required"] === true,
-      transport: url ? "http" : "stdio",
-      command,
-      args: maskArgs(args),
-      url: url?.text ?? null,
-      urlMasked: url?.masked ?? false,
+      ...launchOf(row),
       env: Object.keys(asRecord(row["env"]) ?? {}),
       headers: Object.keys(asRecord(row["headers"]) ?? {}),
       source: source === "user" ? "user" : "project",
       auth: auth === "logged-in" || auth === "logged-out" ? auth : "none",
-      revision: revisionOf(command, args, rawUrl),
       file: source === "user" ? null : source,
     });
   }

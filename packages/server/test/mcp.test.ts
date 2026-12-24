@@ -154,6 +154,11 @@ describe("muse mcp list --json", () => {
     assert.equal(rows![1]!.auth, "logged-out");
   });
 
+  it("does not take the note Muse prints for a hidden address for the address", () => {
+    const [row] = parseMcpList(JSON.stringify({ servers: [{ name: "off", enabled: false, url: "[REDACTED_URL]", source: "user" }] }))!;
+    assert.deepEqual([row!.transport, row!.url, row!.urlMasked], ["http", MASK, true]);
+  });
+
   it("tells output that is not a list from an empty list", () => {
     assert.deepEqual(parseMcpList('{"servers":[]}'), []);
     assert.equal(parseMcpList(""), null);

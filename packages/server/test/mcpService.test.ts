@@ -51,6 +51,7 @@ function fakeMuse(files: Record<string, string>, over: Partial<McpDeps> = {}) {
           enabled: entry["enabled"] !== false,
           type: entry["url"] ? "streamable-http" : "stdio",
           ...entry,
+          ...(entry["url"] && entry["enabled"] === false ? { url: "[REDACTED_URL]" } : {}),
           source: file === "user" ? "user" : file,
           ...(entry["url"] ? { auth: state.loggedIn.includes(name) ? "logged-in" : "logged-out" } : {}),
         })),
@@ -153,9 +154,32 @@ describe("changing Muse's MCP servers", () => {
     await assert.rejects(muse.service.update("", null, "search", input, revision), { status: 409 });
     assert.equal(muse.files["user"], theirs);
 
+    // Also when it moved after the first look at it, and the form's revision with it.
+    muse.files["user"] = settings({ search: { command: "npx", args: ["search", "--api-key", FAKE_KEY] } });
+    muse.state.beforeWrite = () => {
+      muse.state.beforeWrite = null;
+      muse.files["user"] = theirs;
+    };
+    await assert.rejects(muse.service.update("", null, "search", input, revision), { status: 409 });
+    assert.equal(muse.files["user"], theirs);
+
     const now = (await muse.service.list("", null)).servers[0]!.revision;
     await muse.service.update("", null, "search", { ...input, args: ["search@2", { keep: 3 }] }, now);
     assert.deepEqual(muse.saved()["search"].args, ["search@2", FAKE_KEY]);
+  });
+
+  it("shows and keeps the address of a server that is off, which Muse hides", async () => {
+    const url = "https://mcp.example.com/mcp";
+    const muse = fakeMuse({ user: settings({ docs: { url }, keyed: { url: `${url}?api_key=${FAKE_KEY}` } }) });
+    await muse.service.setEnabled("", null, "docs", false);
+    const { servers } = await muse.service.setEnabled("", null, "keyed", false);
+    assert.deepEqual(servers.map((server) => [server.enabled, server.url, server.urlMasked]), [
+      [false, url, false],
+      [false, `${url}?api_key=\u2022\u2022\u2022\u2022\u2022\u2022`, true],
+    ]);
+    const input = { transport: "http", name: "keyed", url: { keep: true }, values: [{ name: "X-Team", value: "blue" }] };
+    await muse.service.update("", null, "keyed", input, servers[1]!.revision);
+    assert.equal(muse.saved()["keyed"].url, `${url}?api_key=${FAKE_KEY}`);
   });
 
   it("copies the values it masked when adding another agent's server", async () => {
