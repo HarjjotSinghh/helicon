@@ -73,26 +73,30 @@ export class DemoMcp {
 
   private built(input: McpServerInput, before: McpServer | null): McpServer {
     const names = input.values.map((value) => value.name);
+    const kept = before ? { enabled: before.enabled, required: before.required, auth: before.auth } : {};
     return input.transport === "http"
-      ? address(input.name, typeof input.url === "string" ? input.url : (before?.url ?? ""), { headers: names })
+      ? address(input.name, typeof input.url === "string" ? input.url : (before?.url ?? ""), { ...kept, headers: names })
       : command(
           input.name,
           input.command,
           input.args.flatMap((arg) => (typeof arg === "string" ? plain(arg) : (before?.args.slice(arg.keep, arg.keep + 1) ?? []))),
-          { env: names },
+          { ...kept, env: names },
         );
   }
 
   async setEnabled(scope: McpScope, name: string, enabled: boolean): Promise<McpListing> {
-    const flip = (server: McpServer) => (server.name === name ? { ...server, enabled } : server);
-    this.servers = this.servers.map(flip);
-    this.project = this.project.map(flip);
+    this.change(scope, name, (servers) => servers.map((server) => (server.name === name ? { ...server, enabled } : server)));
     return this.list(scope);
   }
 
+  /** Changes the list a name belongs to: the project's when a project is shown and has it, else the user's. */
+  private change(scope: McpScope, name: string, next: (servers: McpServer[]) => McpServer[]): void {
+    const list = scope.cwd && this.project.some((server) => server.name === name) ? "project" : "servers";
+    this[list] = next(this[list]);
+  }
+
   async remove(scope: McpScope, name: string): Promise<McpListing> {
-    this.servers = this.servers.filter((server) => server.name !== name);
-    this.project = this.project.filter((server) => server.name !== name);
+    this.change(scope, name, (servers) => servers.filter((server) => server.name !== name));
     return this.list(scope);
   }
 
@@ -100,7 +104,7 @@ export class DemoMcp {
     await wait(1200);
     const { servers } = await this.list(scope);
     const statuses = Object.fromEntries(
-      servers.filter((server) => server.enabled).map((server) => [server.name, this.statuses[server.name] ?? { state: "ready" as const, detail: null }]),
+      servers.filter((server) => server.enabled).map((server) => [server.name, Object.hasOwn(this.statuses, server.name) ? this.statuses[server.name]! : { state: "ready" as const, detail: null }]),
     );
     this.last = { at: Date.now(), untrusted: false, error: null, statuses };
     return this.last;
