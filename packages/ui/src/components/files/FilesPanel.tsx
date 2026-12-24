@@ -4,6 +4,7 @@ import { shallowEqual, useApp, useController } from "../../app/context.js";
 import { useImeGuard } from "../../app/ime.js";
 import { useOverlayDragProps } from "../../app/frame.js";
 import { errorKind, errorMessage } from "../../client.js";
+import { FileSearch, type FileSearchState } from "../../model/fileSearch.js";
 import { basenameOf, dirnameOf, fileKey, fileTarget, formatFileSize, isMarkdownPath, type LineRange } from "../../model/files.js";
 import { DEFAULT_FILES_WIDTH } from "../../model/store.js";
 import type { FileContent, FileEntry } from "../../types.js";
@@ -14,6 +15,8 @@ import { highlight } from "sugar-high";
 
 /** Past this, source is shown as plain lines: highlighting a huge file would freeze the thread beside it. */
 const HIGHLIGHT_LIMIT = 300_000;
+
+const NOTHING_SOUGHT: FileSearchState = { results: null, searching: false };
 
 function iconFor(name: string): ReactNode {
   const ext = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
@@ -173,31 +176,23 @@ function FileTree(props: { sessionId: string; cwd: string }) {
   const ime = useImeGuard();
   const controller = useController();
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<FileEntry[] | null>(null);
-  const [searching, setSearching] = useState(false);
+  const [{ results, searching }, setFound] = useState<FileSearchState>(NOTHING_SOUGHT);
   const [reload, setReload] = useState(0);
+  const search = useRef<FileSearch | null>(null);
 
+  // One search per project and thread, so an answer for the last one can neither show here nor open there.
   useEffect(() => {
-    const words = query.trim();
-    if (!words) {
-      setResults(null);
-      return;
-    }
-    let live = true;
-    setSearching(true);
-    // A short pause, so a search runs once the typing stops rather than on every key.
-    const timer = window.setTimeout(() => {
-      controller
-        .searchFiles(props.cwd, words)
-        .then((found) => live && setResults(found))
-        .catch(() => live && setResults([]))
-        .finally(() => live && setSearching(false));
-    }, 160);
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
-  }, [controller, props.cwd, query]);
+    const current = new FileSearch(
+      (words) => controller.searchFiles(props.cwd, words),
+      setFound,
+      (path) => controller.openFile(props.sessionId, path),
+    );
+    search.current = current;
+    setFound(NOTHING_SOUGHT);
+    return () => current.dispose();
+  }, [controller, props.cwd, props.sessionId]);
+
+  useEffect(() => search.current?.set(query), [controller, props.cwd, props.sessionId, query]);
 
   return (
     <div className="flex h-full flex-col">
@@ -216,8 +211,8 @@ function FileTree(props: { sessionId: string; cwd: string }) {
               }
               if (event.key === "Escape") {
                 setQuery("");
-              } else if (event.key === "Enter" && results?.[0]) {
-                controller.openFile(props.sessionId, results[0].path);
+              } else if (event.key === "Enter") {
+                search.current?.choose();
               }
             }}
             placeholder="Find a file"

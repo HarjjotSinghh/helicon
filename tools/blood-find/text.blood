@@ -1,0 +1,183 @@
+/// Text the way JavaScript handles it, so names match and print exactly as they do in the app.
+namespace find.text
+
+fn in_ranges(t: [u32], c: u32) -> bool {
+    let lo: u64 = 0
+    let hi: u64 = t.len / 2
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if t[mid * 2 + 1] < c { lo = mid + 1 } else { hi = mid }
+    }
+    lo < t.len / 2 && t[lo * 2] <= c
+}
+
+/// JavaScript's rule: a capital sigma ends a word when a cased letter comes before it and none after.
+fn sigma_is_final(s: str, at: u64) -> bool {
+    let b: [u8] = s
+    let i = at
+    let before = false
+    while i > 0 {
+        i -= 1
+        while b[i] & 0xC0 == 0x80 { i -= 1 }
+        let c = std.text.decode_char(s, i).c
+        if !in_ranges(find.tables.IGNORABLE, c) {
+            before = in_ranges(find.tables.CASED, c)
+            break
+        }
+    }
+    if !before { return false }
+    let j = at + 2
+    while j < b.len {
+        let d = std.text.decode_char(s, j)
+        let c = d.c
+        if !in_ranges(find.tables.IGNORABLE, c) { return !in_ranges(find.tables.CASED, c) }
+        j += d.len
+    }
+    true
+}
+
+/// Appends `s` lowercased the way JavaScript's `toLowerCase` does it.
+pub fn push_lower(mut out: std.bytes.Bytes, s: str) {
+    let b: [u8] = s
+    let i: u64 = 0
+    while i < b.len {
+        let x = b[i]
+        if x < 0x80 {
+            out.push_byte(if x >= 65 && x <= 90 { x + 32 } else { x })
+            i += 1
+        } else {
+            let d = std.text.decode_char(s, i)
+            let c = d.c
+            if c == 0x130 {
+                out.push_byte(105)
+                out.push_scalar(0x307)
+            } else if c == 0x3A3 {
+                out.push_scalar(if sigma_is_final(s, i) { 0x3C2 } else { 0x3C3 })
+            } else if c >= 0xA7DD && in_ranges(find.tables.NEWER, c) {
+                out.push_scalar(c)
+            } else {
+                out.push_scalar(std.text.lower_char(d.c))
+            }
+            i += d.len
+        }
+    }
+}
+
+/// What `\s` matches in JavaScript.
+pub fn is_space(c: u32) -> bool {
+    c == 32 || (c >= 9 && c <= 13) || (c >= 0xA0 && (c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A)
+        || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF))
+}
+
+/// Length in UTF-16 units, which is what JavaScript's `path.length` counts.
+pub fn utf16_len(s: str) -> u64 {
+    let b: [u8] = s
+    let n: u64 = 0
+    for x in b {
+        if x & 0xC0 != 0x80 { n += 1 }
+        if x >= 0xF0 { n += 1 }
+    }
+    n
+}
+
+/// Appends `s` as `JSON.stringify` writes it, quotes included.
+pub fn push_json(mut out: std.bytes.Bytes, s: str) {
+    let b: [u8] = s
+    out.push_byte(34)
+    for x in b { push_json_byte(mut out, x) }
+    out.push_byte(34)
+}
+
+fn push_json_byte(mut out: std.bytes.Bytes, x: u8) {
+    if x == 34 || x == 92 {
+        out.push_byte(92)
+        out.push_byte(x)
+    } else if x >= 32 {
+        out.push_byte(x)
+    } else {
+        out.push_byte(92)
+        if x == 8 { out.push_byte(98) }
+        else if x == 9 { out.push_byte(116) }
+        else if x == 10 { out.push_byte(110) }
+        else if x == 12 { out.push_byte(102) }
+        else if x == 13 { out.push_byte(114) }
+        else {
+            out.push_str("u00")
+            out.push_hex(x.to_u64(), 2, .Lower)
+        }
+    }
+}
+
+/// Characters that could drive a terminal, fake a line break or reorder what is read.
+fn is_unsafe(c: u32) -> bool {
+    c < 32 || (c >= 0x7F && c <= 0x9F) || c == 0x61C || c == 0x200E || c == 0x200F || (c >= 0x2028 && c <= 0x202E)
+        || (c >= 0x2066 && c <= 0x2069)
+}
+
+/// Appends `s` for a person to read. A name with unsafe characters is quoted with them written as `\uXXXX`,
+/// and so is one that starts with a quote, so a line that starts with a quote is always a quoted one.
+pub fn push_shown(mut out: std.bytes.Bytes, s: str) {
+    let b: [u8] = s
+    let plain = b.len == 0 || b[0] != 34
+    if plain {
+        for c in s.chars() {
+            if is_unsafe(c) { plain = false }
+        }
+    }
+    if plain {
+        out.push_str(s)
+        return
+    }
+    out.push_byte(34)
+    for c in s.chars() {
+        if c < 0x7F { push_json_byte(mut out, c.to_u8()) }
+        else if is_unsafe(c) {
+            out.push_str("\\u")
+            out.push_hex(c.to_u64(), 4, .Lower)
+        } else { out.push_scalar(c) }
+    }
+    out.push_byte(34)
+}
+
+/// Node's `Math.round(stat.mtimeMs)`, including its floating-point steps.
+pub fn rounded_ms(ns: i64) -> i64 {
+    let sec = std.i64.div_floor(ns, 1000000000)
+    let rest = ns - sec * 1000000000
+    std.f64.floor(sec.to_f64() * 1000.0 + rest.to_f64() / 1000000.0 + 0.5).to_i64()
+}
+
+test "lowercase follows JavaScript for sigma, dotted I and plain text" {
+    let out = std.bytes.Bytes.new()
+    push_lower(mut out, "ΟΔΟΣ/ΣΑΣ.TS İ")
+    assert out.to_str()? == "οδος/σασ.ts i\u{307}"
+}
+
+test "names escape like JSON.stringify" {
+    let out = std.bytes.Bytes.new()
+    push_json(mut out, "a\"b\\c\n\u{1}é")
+    assert out.to_str()? == "\"a\\\"b\\\\c\\n\\u0001é\""
+}
+
+test "a printed name cannot drive the terminal" {
+    let out = std.bytes.Bytes.new()
+    push_shown(mut out, "café \\ x.ts")
+    assert out.to_str()? == "café \\ x.ts"
+    out.clear()
+    push_shown(mut out, "a\u{1b}[2Jb\n\u{7f}\u{9b}\u{202e}é")
+    assert out.to_str()? == "\"a\\u001b[2Jb\\n\\u007f\\u009b\\u202eé\""
+    out.clear()
+    push_shown(mut out, "\"x")
+    assert out.to_str()? == "\"\\\"x\""
+}
+
+test "modified time rounds halves up, also before 1970" {
+    assert rounded_ms(1750000000123500000) == 1750000000124
+    // Milliseconds this large have steps of about 0.0002, so Node sees .499999 as .5 and rounds up.
+    assert rounded_ms(1750000000123499999) == 1750000000124
+    assert rounded_ms(1750000000123499000) == 1750000000123
+    assert rounded_ms(-1500500000) == -1500
+}
+
+test "path length counts UTF-16 units" {
+    assert utf16_len("aé設😀") == 5
+}

@@ -54,7 +54,9 @@ export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 /** What an edit may write back. */
 const MAX_WRITE_BYTES = 5 * 1024 * 1024;
 /** Folders a filename search never walks into: they are large, generated, and not what anyone means. */
-const SEARCH_SKIP = new Set([".git", "node_modules", ".next", "dist", "build", "target", ".venv", "venv", "__pycache__", ".turbo", ".cache"]);
+export const SEARCH_SKIP: ReadonlySet<string> = new Set([".git", "node_modules", ".next", "dist", "build", "target", ".venv", "venv", "__pycache__", ".turbo", ".cache"]);
+/** A search stops opening folders once it has seen this many entries. */
+export const SEARCH_VISIT_CAP = 20_000;
 
 const IMAGE: Record<string, string> = {
   ".png": "image/png",
@@ -368,9 +370,23 @@ export async function revertProjectFile(
   return { path: rel, outcome: "reverted" };
 }
 
-/** Files whose path contains every word of `query`, breadth first, skipping heavy generated folders. */
+/** The words a path has to contain, all of them. */
+export function searchWords(query: string): string[] {
+  return query.toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/** Closest matches first: a name hit beats a hit somewhere up the path, and shorter paths beat deeper ones. */
+export function rankMatches(found: FileEntry[], words: string[]): FileEntry[] {
+  const last = words[words.length - 1] as string;
+  return found.sort((a, b) => Number(!a.name.toLowerCase().includes(last)) - Number(!b.name.toLowerCase().includes(last)) || a.path.length - b.path.length);
+}
+
+/**
+ * Files whose path contains every word of `query`, breadth first, skipping heavy generated folders. This reads the
+ * whole project; `FileIndex` gives the same answer from memory and falls back to this.
+ */
 export async function searchProjectFiles(root: string, query: string, limit = 60): Promise<FileEntry[]> {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = searchWords(query);
   if (words.length === 0) {
     return [];
   }
@@ -380,7 +396,7 @@ export async function searchProjectFiles(root: string, query: string, limit = 60
   const found: FileEntry[] = [];
   const queue: string[] = [realRoot];
   let visited = 0;
-  while (queue.length > 0 && found.length < limit && visited < 20_000) {
+  while (queue.length > 0 && found.length < limit && visited < SEARCH_VISIT_CAP) {
     const dir = queue.shift() as string;
     const names = await readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const dirent of names) {
@@ -406,9 +422,7 @@ export async function searchProjectFiles(root: string, query: string, limit = 60
       }
     }
   }
-  // Closest matches first: a name hit beats a hit somewhere up the path, and shorter paths beat deeper ones.
-  const last = words[words.length - 1] as string;
-  return found.sort((a, b) => Number(!a.name.toLowerCase().includes(last)) - Number(!b.name.toLowerCase().includes(last)) || a.path.length - b.path.length);
+  return rankMatches(found, words);
 }
 
 /**

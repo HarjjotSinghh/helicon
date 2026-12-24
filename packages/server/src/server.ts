@@ -44,7 +44,8 @@ import {
   type SubscriptionUsage,
   type TurnImage,
 } from "@helicon/daemon";
-import { FileError, listFolder, readProjectFile, resolveInRoot, revertProjectFile, searchProjectFiles, serveProjectFile, writeProjectFile } from "./files.js";
+import { FileError, listFolder, readProjectFile, resolveInRoot, revertProjectFile, serveProjectFile, writeProjectFile } from "./files.js";
+import { FileIndex } from "./fileIndex.js";
 import { PathError, createDirectory, isDriveMount, listDirectory, resolveUserPath, type DirectoryListing, type PathContext } from "./paths.js";
 import {
   SSH_HOME_CACHE_MS,
@@ -815,6 +816,8 @@ export class HeliconServer {
    * push alone. Only while the feed setting's catch-up is on; otherwise it stands by and does nothing.
    */
   private readonly tail: ViewTail;
+  /** File names of the projects searched lately, so the file finder can answer on every key. */
+  private readonly fileIndex = new FileIndex();
   private protocolErrors = 0;
   private lastProtocolError: string | null = null;
   private forwardFailures = 0;
@@ -935,6 +938,7 @@ export class HeliconServer {
       this.settleTimer = null;
     }
     this.tail.stop();
+    this.fileIndex.close();
     this.titleQueue.length = 0;
     for (const sink of [...this.sinks]) {
       this.sinks.delete(sink);
@@ -3983,7 +3987,7 @@ export class HeliconServer {
       return true;
     }
     if (method === "GET" && path === "/api/files/search") {
-      this.json(res, 200, { files: await searchProjectFiles(root, url.searchParams.get("q") ?? "") });
+      this.json(res, 200, { files: await this.fileIndex.search(root, url.searchParams.get("q") ?? "") });
       return true;
     }
     if (method === "PUT" && path === "/api/files/write") {
