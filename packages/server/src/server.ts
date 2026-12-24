@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join, normalize, posix, resolve, sep, win32 } from "node:path";
 import type { Readable } from "node:stream";
@@ -544,6 +544,11 @@ function errorInfo(error: unknown): { status: number; message: string; kind: str
     return { status: 409, message, kind };
   }
   return { status: 500, message, kind: null };
+}
+
+/** Whether Muse refused because the session is not open there, so nothing it was asked for has started. */
+function isUnloaded(kind: string | null): boolean {
+  return kind === "sessionNotLoaded" || kind === "sessionStreamMismatch" || kind === "sessionNotFound";
 }
 
 function stripSource(params: Record<string, unknown>): Record<string, unknown> {
@@ -1896,14 +1901,25 @@ export class HeliconServer {
       }
       const prepared = await this.prepareAttachments(this.store.findSession(sessionId)?.cwd ?? "", files);
       // Chosen after the files: a host with older MCP settings may close while large ones are written.
-      const manager = await this.managerForSession(sessionId);
-      this.wake(sessionId);
-      const ack = await manager.sendTurn(sessionId, prepared.prompt(text), {
-        displayText: str(body["displayText"]) ?? undefined,
-        ifBusy: typeof ifBusy === "string" ? ifBusy : undefined,
-        reasoningEffort: typeof effort === "string" ? effort : undefined,
-        images: prepared.images,
+      const manager = await this.managerForSession(sessionId).catch(async (error) => {
+        await prepared.discard();
+        throw error;
       });
+      this.wake(sessionId);
+      const ack = await manager
+        .sendTurn(sessionId, prepared.prompt(text), {
+          displayText: str(body["displayText"]) ?? undefined,
+          ifBusy: typeof ifBusy === "string" ? ifBusy : undefined,
+          reasoningEffort: typeof effort === "string" ? effort : undefined,
+          images: prepared.images,
+        })
+        .catch(async (error) => {
+          // Only when Muse surely did not take the turn: after a lost answer it may be reading the files.
+          if (isUnloaded(errorInfo(error).kind)) {
+            await prepared.discard();
+          }
+          throw error;
+        });
       // The saved attachments go back with the ack: the open thread shows them without waiting for a reload.
       const saved = prepared.files.map((file, index) =>
         this.attachmentView(
@@ -2742,8 +2758,9 @@ export class HeliconServer {
   private async prepareAttachments(
     cwd: string,
     raw: unknown[],
-  ): Promise<{ images: TurnImage[]; files: PreparedAttachment[]; prompt: (text: string) => string }> {
+  ): Promise<{ images: TurnImage[]; files: PreparedAttachment[]; prompt: (text: string) => string; discard: () => Promise<void> }> {
     const mentions: string[] = [];
+    const paths: string[] = [];
     const images: TurnImage[] = [];
     const files: PreparedAttachment[] = [];
     if (raw.length > MAX_ATTACHMENTS) {
@@ -2782,18 +2799,21 @@ export class HeliconServer {
         throw new HttpError(400, `${name} cannot land in an SSH project in this version. Images can still be attached.`);
       }
       const written = await this.writeIntoWorkspace(cwd, name, bytes);
-      mentions.push(`@${[...ATTACHMENT_DIR, written].join("/")}`);
-      files.push({ name: written, mediaType, kind: "file", width, height, bytes });
+      mentions.push(`@${[...ATTACHMENT_DIR, written.name].join("/")}`);
+      paths.push(written.path);
+      files.push({ name: written.name, mediaType, kind: "file", width, height, bytes });
     }
     return {
       images,
       files,
       prompt: (text: string) => [text, ...mentions].filter((part) => part.length > 0).join("\n\n"),
+      // For a turn that never started: sending it again writes its files again.
+      discard: async () => void (await Promise.allSettled(paths.map((path) => rm(path, { force: true })))),
     };
   }
 
   /** Writes an attached file into the workspace, keeping its name unless one is already taken. */
-  private async writeIntoWorkspace(cwd: string, name: string, bytes: Buffer): Promise<string> {
+  private async writeIntoWorkspace(cwd: string, name: string, bytes: Buffer): Promise<{ name: string; path: string }> {
     const directory = join(await this.localRootFor(cwd), ...ATTACHMENT_DIR);
     await mkdir(directory, { recursive: true });
     const dot = name.lastIndexOf(".");
@@ -2810,8 +2830,9 @@ export class HeliconServer {
       }
       candidate = `${stem}-${attempt + 2}${suffix}`;
     }
-    await writeFile(join(directory, candidate), bytes);
-    return candidate;
+    const path = join(directory, candidate);
+    await writeFile(path, bytes);
+    return { name: candidate, path };
   }
 
   /**
@@ -4429,7 +4450,7 @@ export class HeliconServer {
       this.effortApplied.set(sessionId, effort);
     } catch (error) {
       const kind = errorInfo(error).kind;
-      if (kind === "sessionNotLoaded" || kind === "sessionStreamMismatch" || kind === "sessionNotFound") {
+      if (isUnloaded(kind)) {
         throw error;
       }
     }

@@ -1380,6 +1380,40 @@ describe("HeliconServer", () => {
     assert.deepEqual(await readdir(join(cwd, ".helicon", "attachments")), ["notes.txt"]);
   });
 
+  it("removes a message's files when its turn never started, and keeps them when it may have", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    const probe: FactoryProbe = { targets: [], exits: [] };
+    let starts = true;
+    const factory = fakeFactory(connection, probe);
+    const { base } = await start(connection, {
+      hostFactory: (target) => {
+        if (!starts) {
+          throw new Error("muse did not start");
+        }
+        return factory(target);
+      },
+    });
+    const cwd = await mkdtemp(join(tmpdir(), "helicon-files-"));
+    await send(base, "/api/sessions", { cwd });
+    const attachments = [{ name: "notes.txt", mediaType: "text/plain", base64: Buffer.from("hi").toString("base64") }];
+    const turn = () => send(base, "/api/turns", { sessionId: "s1", text: "read it", attachments });
+    const files = () => readdir(join(cwd, ".helicon", "attachments"));
+
+    connection.replies.set("turn/start", new MspTestError("not loaded", "sessionNotLoaded"));
+    assert.equal((await turn()).json.kind, "sessionNotLoaded");
+    assert.deepEqual(await files(), [], "the page loads the thread and sends them again");
+
+    connection.replies.set("turn/start", new Error("the answer was lost"));
+    assert.equal((await turn()).status, 500);
+    assert.deepEqual(await files(), ["notes.txt"], "Muse may be reading it");
+
+    starts = false;
+    probe.exits[0]!({ code: 1, signal: null });
+    assert.match((await turn()).json.error, /did not start/);
+    assert.deepEqual(await files(), ["notes.txt"], "no second copy stays behind");
+  });
+
   it("drives goals, subagents, background tasks and workflow children", async () => {
     const connection = new FakeConnection();
     connection.replies.set("session/start", { session: { sessionId: "s1" } });
