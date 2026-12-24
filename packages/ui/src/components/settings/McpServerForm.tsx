@@ -176,8 +176,12 @@ function Form(props: { scope: McpScope; target: McpFormTarget; taken: string[]; 
                   placeholder="npx"
                   aria-invalid={problems.command !== undefined}
                   aria-describedby={describedBy}
-                  onChange={(event) => change({ command: event.target.value })}
-                  onBlur={() => setDraft(withSplitCommand)}
+                  onChange={(event) => {
+                    const next = { ...draft, command: event.target.value };
+                    change((event.nativeEvent as InputEvent).inputType === "insertFromPaste" ? withSplitCommand(next) : next);
+                  }}
+                  // Not on blur: the new rows would push a button away from under the click that caused it.
+                  onKeyDown={(event) => event.key === "Tab" && setDraft(withSplitCommand)}
                   className={cn(INPUT_CLASS, MONO)}
                 />
               )}
@@ -187,8 +191,9 @@ function Form(props: { scope: McpScope; target: McpFormTarget; taken: string[]; 
               add="Add argument"
               onAdd={() => {
                 const row = draftArg();
+                const split = withSplitCommand(draft);
                 setFresh(row.id);
-                change({ args: [...draft.args, row] });
+                change({ ...split, args: [...split.args, row] });
               }}
               hint="One argument in each row, without quotes around it."
             >
