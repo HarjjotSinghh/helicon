@@ -146,6 +146,16 @@ describe("changing Muse's MCP servers", () => {
     assert.deepEqual(muse.changes, [null, "/work/app"]);
   });
 
+  it("tells every project when removing one project's server also signs out of it", async () => {
+    const muse = fakeMuse({ user: settings({}), [PROJECT_FILE]: JSON.stringify({ mcpServers: { shared: { url: "https://mcp.example.com/mcp" } } }) });
+    muse.state.loggedIn = ["shared"];
+    muse.state.beforeWrite = () => {
+      throw new Error("disk full");
+    };
+    await assert.rejects(muse.service.remove("/work/app", null, "shared"), /disk full/);
+    assert.deepEqual(muse.changes, [null, "/work/app"]);
+  });
+
   it("does not lose one of two changes made at once", async () => {
     const muse = fakeMuse({ user: settings({}) });
     await Promise.all(["a", "b", "c"].map((name) => muse.service.add("", null, { ...npx, name }, null)));

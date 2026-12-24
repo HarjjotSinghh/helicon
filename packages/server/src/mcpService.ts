@@ -373,6 +373,8 @@ export class McpService {
     if (row.auth === "logged-in" && !name.startsWith("-")) {
       // The stored sign-in goes with the server. One that will not go is no reason to keep the server.
       await place.muse(["mcp", "logout", name]);
+      // Other projects may use this sign-in too, whatever becomes of the edit below.
+      this.settingsChanged(place, cwd, SIGN_IN, [name]);
     }
     await this.edit(place, cwd, row, [name], (text) => (readServerEntry(text, name) ? withServerEntry(text, name, null, row.source) : (text ?? "")));
     return this.changed(place, cwd, row, [name]);
