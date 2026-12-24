@@ -1039,6 +1039,55 @@ describe("HeliconController", () => {
     stop();
   });
 
+  it("goes back to the mode switching YOLO off restored when a later permission change fails", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    const mode = () => controller.store.get().threads["s1"]!.fold.meta.approvalMode;
+    const answers: ((error?: Error) => void)[] = [];
+    client.setApprovalMode = () => new Promise((resolve, reject) => answers.push((error) => (error ? reject(error) : resolve())));
+    const slow = controller.setMode("promptUnmatched");
+    await controller.setYoloEnabled(true);
+    await controller.setYoloEnabled(false);
+    await flushMicrotasks();
+    assert.equal(answers.length, 3);
+    answers[1]!();
+    answers[2]!();
+    await flushMicrotasks();
+    const refused = controller.setMode("denyUnmatched");
+    answers[3]!(new Error("no"));
+    await refused;
+    assert.equal(mode(), "promptUnmatched");
+    answers[0]!();
+    await slow;
+    assert.equal(mode(), "promptUnmatched");
+    stop();
+  });
+
+  it("sends a message only once Muse has the permissions chosen before it", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    const answers: ((error?: Error) => void)[] = [];
+    client.setApprovalMode = () => new Promise((resolve, reject) => answers.push((error) => (error ? reject(error) : resolve())));
+    const before = client.sent.length;
+    void controller.setMode("denyUnmatched");
+    const sent = controller.send("first");
+    await flushMicrotasks();
+    assert.equal(client.sent.length, before, "it would run under the older mode");
+    answers[0]!();
+    assert.equal(await sent, true);
+    assert.equal(client.sent.length, before + 1);
+
+    void controller.setMode("onRequest");
+    const kept = controller.send("second");
+    answers[1]!(new Error("no"));
+    assert.equal(await kept, false, "the text stays in the composer");
+    assert.equal(client.sent.length, before + 1);
+    assert.ok(controller.store.get().toasts.some(({ title }) => title === "Message not sent"));
+    stop();
+  });
+
   it("does not bring back an older permission choice after YOLO was switched on", async () => {
     const client = new FakeClient();
     const { controller, stop } = await started(client);

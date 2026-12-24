@@ -285,6 +285,9 @@ interface SettingChanges {
   acceptedAt: number;
   shown: string | null;
   accepted: string | null;
+  /** Resolves once none is open any more. */
+  settled: Promise<void>;
+  settle: () => void;
 }
 
 export class HeliconController {
@@ -1311,6 +1314,14 @@ export class HeliconController {
     };
     this.patchFold(sessionId, (f) => addEcho(f, echo));
     try {
+      // Permissions chosen just before a message: it must not run under the older ones.
+      const permissions = this.settingChanges.get(`${sessionId}:approvalMode`);
+      if (permissions) {
+        await permissions.settled;
+        if (permissions.failed === permissions.latest) {
+          throw new Error("The permissions you chose for this thread could not be set.");
+        }
+      }
       const ack = await this.client.sendTurn(sessionId, text, {
         ifBusy: running ? (options.steer ? "steer" : "queue") : undefined,
         reasoningEffort: this.state.prefs.effort ?? undefined,
@@ -1677,13 +1688,23 @@ export class HeliconController {
   /**
    * Shows a thread's new model or permissions and asks Muse for it. A Muse that was restarted does not have the thread
    * open, so it is loaded and asked once more, unless a newer choice was made meanwhile. When the newest choice fails,
-   * the thread goes back to what Muse last accepted.
+   * the thread goes back to what Muse last accepted: `accepted`, unless another change is still under way.
    */
-  private async changeSetting(sessionId: string, setting: "modelId" | "approvalMode", value: string, ask: () => Promise<void>): Promise<void> {
+  private async changeSetting(
+    sessionId: string,
+    setting: "modelId" | "approvalMode",
+    value: string,
+    ask: () => Promise<void>,
+    accepted: string | null = this.state.threads[sessionId]?.fold.meta[setting] ?? null,
+  ): Promise<void> {
     const key = `${sessionId}:${setting}`;
-    const accepted = this.state.threads[sessionId]?.fold.meta[setting] ?? null;
-    const changes = this.settingChanges.get(key) ?? { open: 0, latest: 0, failed: 0, shown: value, accepted, acceptedAt: 0 };
-    this.settingChanges.set(key, changes);
+    let changes = this.settingChanges.get(key);
+    if (!changes) {
+      let settle = () => {};
+      const settled = new Promise<void>((resolve) => (settle = resolve));
+      changes = { open: 0, latest: 0, failed: 0, shown: value, accepted, acceptedAt: 0, settled, settle };
+      this.settingChanges.set(key, changes);
+    }
     const show = (next: string | null) => {
       changes.shown = next;
       this.patchMeta(sessionId, { [setting]: next });
@@ -1724,6 +1745,7 @@ export class HeliconController {
       changes.open -= 1;
       if (changes.open === 0) {
         this.settingChanges.delete(key);
+        changes.settle();
       }
     }
   }
@@ -1877,7 +1899,7 @@ export class HeliconController {
   }
 
   /**
-   * Pushes approval modes thread by thread; a thread the server refuses keeps its `fallback` mode
+   * Pushes approval modes thread by thread; a thread the server refuses goes back to its `fallback` mode
    * locally instead of pretending the flip landed. One toast however many fail.
    */
   private async pushThreadModes(
@@ -1889,23 +1911,13 @@ export class HeliconController {
     if (ids.length === 0) {
       return;
     }
-    for (const sessionId of ids) {
-      // A choice made before this one must not be asked for again after it.
-      const changes = this.settingChanges.get(`${sessionId}:approvalMode`);
-      if (changes) {
-        changes.latest += 1;
-        changes.shown = modes[sessionId] ?? null;
-      }
-    }
-    const results = await Promise.allSettled(ids.map((sessionId) => this.client.setApprovalMode(sessionId, modes[sessionId] as ApprovalMode)));
-    let failed = 0;
-    results.forEach((result, i) => {
-      if (result.status === "rejected") {
-        failed += 1;
-        const sessionId = ids[i] as string;
-        this.patchMeta(sessionId, { approvalMode: fallback[sessionId] ?? null });
-      }
-    });
+    const results = await Promise.allSettled(
+      ids.map((sessionId) => {
+        const mode = modes[sessionId] as ApprovalMode;
+        return this.changeSetting(sessionId, "approvalMode", mode, () => this.client.setApprovalMode(sessionId, mode), fallback[sessionId] ?? null);
+      }),
+    );
+    const failed = results.filter((result) => result.status === "rejected").length;
     if (failed > 0) {
       this.toast("error", "Could not change permissions for every thread", `${failed} thread${failed === 1 ? "" : "s"} kept ${kept}.`);
     }
