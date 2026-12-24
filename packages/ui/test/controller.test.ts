@@ -1004,6 +1004,17 @@ describe("HeliconController", () => {
     stop();
   });
 
+  it("ends on the newest model when an earlier choice still had to load the thread", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadThread("s1");
+    client.settingErrors = [new HeliconError("not loaded", 409, "sessionNotLoaded")];
+    await Promise.all([controller.setModel("first-choice"), controller.setModel("second-choice")]);
+    assert.equal(client.models.at(-1), "second-choice");
+    assert.equal(controller.store.get().threads["s1"]!.fold.meta.modelId, "second-choice");
+    stop();
+  });
+
   it("refuses /permissions full while YOLO is on, without opening the confirm dialog", async () => {
     const client = new FakeClient();
     const { controller, stop } = await started(client);

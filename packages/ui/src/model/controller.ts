@@ -1661,11 +1661,35 @@ export class HeliconController {
 
   // ---------------------------------------------------------------- composer settings
 
+  /** The last change still under way for each thread and setting. */
+  private readonly settingChanges = new Map<string, Promise<void>>();
+
   /**
    * Changes a setting the thread already shows. A Muse that was restarted does not have the thread open, so it is
    * loaded and asked once more; loading brings back the old value, hence `shown` again.
    */
   private async changeSetting(sessionId: string, shown: Parameters<HeliconController["patchMeta"]>[1], change: () => Promise<void>): Promise<void> {
+    // One at a time, so a choice still being asked for again cannot land after a newer one.
+    const key = `${sessionId}:${Object.keys(shown).join()}`;
+    const before = this.settingChanges.get(key);
+    const work = before
+      ? before.then(() => {
+          this.patchMeta(sessionId, shown);
+          return this.applySetting(sessionId, shown, change);
+        })
+      : this.applySetting(sessionId, shown, change);
+    const settled = work.catch(() => undefined);
+    this.settingChanges.set(key, settled);
+    try {
+      await work;
+    } finally {
+      if (this.settingChanges.get(key) === settled) {
+        this.settingChanges.delete(key);
+      }
+    }
+  }
+
+  private async applySetting(sessionId: string, shown: Parameters<HeliconController["patchMeta"]>[1], change: () => Promise<void>): Promise<void> {
     try {
       await change();
     } catch (error) {
