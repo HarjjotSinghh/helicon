@@ -245,7 +245,10 @@ export function withSplitCommand(draft: McpDraft): McpDraft {
   return command ? { ...draft, command, args: args.map((text) => ({ ...draftArg(text), empty: text === "" })) } : draft;
 }
 
-export type McpDraftProblems = Partial<Record<"name" | "command" | "url" | "values", string>>;
+export type McpDraftProblems = Partial<Record<"name" | "command" | "url", string>> & {
+  /** What is wrong with the variables or headers, and the row and field to put right. */
+  values?: { text: string; row: number; field: "name" | "value" };
+};
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -278,12 +281,14 @@ export function mcpDraftProblems(draft: McpDraft, taken: string[]): McpDraftProb
   const names = rows.map((row) => (http ? row.name.trim().toLowerCase() : row.name.trim()));
   const wrong = rows.find((row) => !(http ? HEADER_NAME : ENV_NAME).test(row.name.trim()));
   const empty = rows.find((row) => !row.text && row.saved !== row.name.trim());
+  const twice = rows.find((_, index) => names.indexOf(names[index]!) < index);
   if (wrong) {
-    problems.values = wrong.name.trim() ? `${wrong.name.trim()} is not a name a ${http ? "header" : "variable"} can have.` : `Enter a name for every ${http ? "header" : "variable"}.`;
-  } else if (new Set(names).size < names.length) {
-    problems.values = `Two ${http ? "headers" : "variables"} have the same name.`;
+    const text = wrong.name.trim() ? `${wrong.name.trim()} is not a name a ${http ? "header" : "variable"} can have.` : `Enter a name for every ${http ? "header" : "variable"}.`;
+    problems.values = { text, row: wrong.id, field: "name" };
+  } else if (twice) {
+    problems.values = { text: `Two ${http ? "headers" : "variables"} have the same name.`, row: twice.id, field: "name" };
   } else if (empty) {
-    problems.values = `Enter a value for ${empty.name.trim()}.`;
+    problems.values = { text: `Enter a value for ${empty.name.trim()}.`, row: empty.id, field: "value" };
   }
   return problems;
 }

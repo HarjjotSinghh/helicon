@@ -167,12 +167,12 @@ describe("the MCP server form", () => {
   it("asks for the value again when a variable is renamed", () => {
     const draft = draftOfServer(server("docs", { env: ["TOKEN"] }));
     const renamed = { ...draft, env: draft.env.map((row) => ({ ...row, name: "KEY" })) };
-    assert.equal(mcpDraftProblems(renamed, []).values, "Enter a value for KEY.");
+    assert.equal(mcpDraftProblems(renamed, []).values?.text, "Enter a value for KEY.");
   });
 
   it("asks for the keys another agent's settings hold", () => {
     const draft = draftOfFound(found);
-    assert.equal(mcpDraftProblems(draft, []).values, "Enter a value for TOKEN.");
+    assert.equal(mcpDraftProblems(draft, []).values?.text, "Enter a value for TOKEN.");
     const filled = { ...draft, env: draft.env.map((row) => (row.name === "TOKEN" ? { ...row, text: "abc" } : row)) };
     assert.deepEqual(mcpDraftProblems(filled, []), {});
     assert.deepEqual(mcpInputOf(filled).args, ["-y", { keep: 1 }]);
@@ -189,8 +189,12 @@ describe("the MCP server form", () => {
     assert.ok(mcpDraftProblems({ ...http, url: "mcp.example.com" }, []).url);
     assert.ok(mcpDraftProblems({ ...http, url: "https://x.test" }, ["docs"]).name);
     const headers = [draftValue("X-Key", "1"), draftValue("x-key", "2")];
-    assert.equal(mcpDraftProblems({ ...http, url: "https://x.test", headers }, []).values, "Two headers have the same name.");
-    assert.ok(mcpDraftProblems({ ...http, url: "https://x.test", headers: [draftValue("", "1")] }, []).values);
+    const about = (...rows: typeof headers) => mcpDraftProblems({ ...http, url: "https://x.test", headers: rows }, []).values;
+    assert.deepEqual(about(...headers), { text: "Two headers have the same name.", row: headers[1]!.id, field: "name" });
+    const [nameless, spaced, empty] = [draftValue("", "1"), draftValue("X Key", "1"), draftValue("X-Team", "")];
+    assert.deepEqual(about(headers[0]!, nameless), { text: "Enter a name for every header.", row: nameless.id, field: "name" });
+    assert.deepEqual(about(headers[0]!, spaced), { text: "X Key is not a name a header can have.", row: spaced.id, field: "name" });
+    assert.deepEqual(about(headers[0]!, empty), { text: "Enter a value for X-Team.", row: empty.id, field: "value" });
     assert.deepEqual(mcpDraftProblems({ ...http, url: "https://x.test", headers: [draftValue()] }, []), {});
   });
 });

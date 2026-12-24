@@ -47,7 +47,7 @@ function Problem(props: { id?: string; children: ReactNode }) {
 }
 
 /** A list of rows with the button that adds one next to its title. */
-function Rows(props: { title: string; add: string; onAdd: () => void; hint: ReactNode; problem?: string; children: ReactNode }) {
+function Rows(props: { title: string; add: string; onAdd: () => void; hint: ReactNode; problem?: { id: string; text: string }; children: ReactNode }) {
   return (
     <div role="group" aria-label={props.title} className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-3">
@@ -57,7 +57,7 @@ function Rows(props: { title: string; add: string; onAdd: () => void; hint: Reac
         </Button>
       </div>
       {props.children}
-      {props.problem ? <Problem>{props.problem}</Problem> : null}
+      {props.problem ? <Problem id={props.problem.id}>{props.problem.text}</Problem> : null}
       <p className="text-xs text-pretty text-subtle">{props.hint}</p>
     </div>
   );
@@ -88,6 +88,10 @@ function Form(props: { scope: McpScope; target: McpFormTarget; taken: string[]; 
     setRefused(null);
   };
   const problems = tried ? mcpDraftProblems(draft, props.taken) : {};
+  const valuesProblemId = useId();
+  /** What marks the one input of the variables or headers that the problem is about. */
+  const invalid = (row: number, field: "name" | "value") =>
+    problems.values?.row === row && problems.values.field === field ? { "aria-invalid": true, "aria-describedby": valuesProblemId } : {};
   const http = draft.transport === "http";
   const values = http ? draft.headers : draft.env;
   const setValues = (rows: McpDraftValue[]) => change(http ? { headers: rows } : { env: rows });
@@ -128,6 +132,7 @@ function Form(props: { scope: McpScope; target: McpFormTarget; taken: string[]; 
               id={id}
               type="text"
               value={draft.name}
+              aria-required
               aria-invalid={problems.name !== undefined}
               aria-describedby={describedBy}
               onChange={(event) => change({ name: event.target.value })}
@@ -157,6 +162,8 @@ function Form(props: { scope: McpScope; target: McpFormTarget; taken: string[]; 
                 inputMode="url"
                 value={draft.url}
                 placeholder={draft.savedUrl ?? "https://"}
+                // An address saved with a secret in it stays when this is left empty.
+                aria-required={!draft.savedUrl}
                 aria-invalid={problems.url !== undefined}
                 aria-describedby={describedBy}
                 onChange={(event) => change({ url: event.target.value })}
@@ -174,6 +181,7 @@ function Form(props: { scope: McpScope; target: McpFormTarget; taken: string[]; 
                   type="text"
                   value={draft.command}
                   placeholder="npx"
+                  aria-required
                   aria-invalid={problems.command !== undefined}
                   aria-describedby={describedBy}
                   onChange={(event) => {
@@ -223,7 +231,7 @@ function Form(props: { scope: McpScope; target: McpFormTarget; taken: string[]; 
             setFresh(row.id);
             setValues([...values, row]);
           }}
-          problem={problems.values}
+          problem={problems.values && { id: valuesProblemId, text: problems.values.text }}
           hint={
             <>
               Write <code className="font-mono">{"${NAME}"}</code> to read a value from Muse Code&apos;s environment instead of saving it.
@@ -238,6 +246,7 @@ function Form(props: { scope: McpScope; target: McpFormTarget; taken: string[]; 
               <div key={row.id} className="flex items-center gap-1.5">
                 <input
                   {...PLAIN_TEXT}
+                  {...invalid(row.id, "name")}
                   type="text"
                   autoFocus={row.id === fresh}
                   aria-label={http ? "Header name" : "Variable name"}
@@ -248,6 +257,7 @@ function Form(props: { scope: McpScope; target: McpFormTarget; taken: string[]; 
                 />
                 <input
                   {...PLAIN_TEXT}
+                  {...invalid(row.id, "value")}
                   type="text"
                   aria-label={`Value of ${what}`}
                   value={row.text}
