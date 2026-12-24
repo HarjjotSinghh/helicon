@@ -214,7 +214,7 @@ export function splitCommandLine(line: string): string[] | null {
     } else if (c === '"' || c === "'") {
       quote = c;
       word ??= "";
-    } else if (c === "\\" && line[i + 1] === " ") {
+    } else if (c === "\\" && /\s/.test(line[i + 1] ?? "")) {
       // Any other backslash is taken for part of a Windows path.
       word = (word ?? "") + line[++i]!;
     } else if (/\s/.test(c)) {
