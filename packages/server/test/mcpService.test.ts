@@ -440,6 +440,8 @@ describe("signing in to a server", () => {
     await tick();
     const second = assert.rejects(muse.service.login("", null, "remote"), /was cancelled/);
     await first;
+    await tick();
+    assert.equal(muse.logins.length, 2);
     await muse.service.close();
     await second;
     assert.deepEqual(muse.logins.map((login) => login.killed), [true, true]);
@@ -602,6 +604,24 @@ describe("signing in to a server", () => {
     await missing;
     await muse.service.logout("", null, "remote");
     await muse.service.close();
+  });
+
+  it("starts a new sign-in only once the one it replaces has ended", async () => {
+    const muse = fakeMuse({ user: remote }, { loginStopMs: 20 });
+    const first = assert.rejects(muse.service.login("", null, "remote"), /was cancelled/);
+    await tick();
+    const child = muse.logins[0]!;
+    child.kill = () => undefined;
+    await assert.rejects(muse.service.login("", null, "remote"), { status: 409, message: /has not stopped yet/ });
+    await first;
+    assert.equal(muse.logins.length, 1, "the older one could still save itself over it");
+
+    child.kill = (signal?: string) => void (signal && child.emit("close", null));
+    const both = [1, 2].map(() => assert.rejects(muse.service.login("", null, "remote"), /was cancelled/));
+    await new Promise((done) => setTimeout(done, 60));
+    assert.deepEqual(muse.logins.map((login) => login.killed), [false, true, false], "of two at once, the second replaces the first");
+    await muse.service.close();
+    await Promise.all(both);
   });
 
   it("closes only once every sign-in has ended, by force if needed", async () => {

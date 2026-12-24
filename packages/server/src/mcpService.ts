@@ -499,10 +499,19 @@ export class McpService {
       throw new McpError(400, `${name} runs as a command, so there is nothing to sign in to.`);
     }
     commandName(name);
-    if (this.changing.has(serverKey(place, name))) {
-      throw new McpError(409, `${name} is being changed right now. Try signing in again in a moment.`);
+    const refuseWhileChanging = () => {
+      if (this.changing.has(serverKey(place, name))) {
+        throw new McpError(409, `${name} is being changed right now. Try signing in again in a moment.`);
+      }
+    };
+    refuseWhileChanging();
+    // The one it replaces could still save itself over this one. Another may have started during the wait.
+    for (let older = this.stopLogins(place, name); older.length; older = this.stopLogins(place, name)) {
+      await this.ended(older).catch(() => {
+        throw new McpError(409, `The last sign-in to ${name} has not stopped yet. Try again in a moment.`);
+      });
     }
-    this.stopLogins(place, name);
+    refuseWhileChanging();
     if (this.closed) {
       throw new McpError(503, "Helicon is closing.");
     }
