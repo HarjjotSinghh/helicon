@@ -312,8 +312,14 @@ export function McpPage() {
   const state = useApp((s) => s.mcp[mcpKey(scope)]);
   const [query, setQuery] = useState("");
   const [agent, setAgent] = useState<McpAgentId | "">("");
-  const [form, setForm] = useState<McpFormTarget | null>(null);
-  const [removing, setRemoving] = useState<McpServer | null>(null);
+  // A dialog belongs to the settings it was opened over, and goes when the page moves on to others.
+  const [dialog, setDialog] = useState<{ scope: McpScope; form?: McpFormTarget; removing?: McpServer } | null>(null);
+  const open = dialog?.scope === scope ? dialog : null;
+  const form = open?.form ?? null;
+  const setForm = (target: McpFormTarget) => setDialog({ scope, form: target });
+  const setRemoving = (server: McpServer) => setDialog({ scope, removing: server });
+  // Closes the dialog this was rendered for. Saving can outlast it, and another may be open by then.
+  const closeDialog = () => setDialog((current) => (current === open ? null : current));
   // The button behind the open dialog. It can be gone afterwards, with the row it was in.
   const opener = useRef<HTMLElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -590,8 +596,8 @@ export function McpPage() {
           ) : null}
         </div>
       </div>
-      <McpServerForm scope={scope} target={form} taken={taken} onClose={() => setForm(null)} returnFocus={returnFocus} />
-      <RemoveModal scope={scope} server={removing} onClose={() => setRemoving(null)} returnFocus={returnFocus} />
+      <McpServerForm scope={scope} target={form} taken={taken} onClose={closeDialog} returnFocus={returnFocus} />
+      <RemoveModal scope={scope} server={open?.removing ?? null} onClose={closeDialog} returnFocus={returnFocus} />
       <McpLoginModal returnFocus={returnFocus} />
     </div>
   );
