@@ -195,7 +195,7 @@ export class McpService {
   private readonly checking = new Map<string, { work: Promise<McpCheck>; outdated: Set<string> }>();
   private readonly probes = new Set<McpProbe>();
   private readonly logins = new Map<string, Login>();
-  /** Writes to one Muse's settings wait for each other. */
+  /** Writes to one settings file wait for each other. A project's file is the same for every account. */
   private readonly writes = new Map<string, Promise<unknown>>();
   private closed = false;
 
@@ -246,7 +246,8 @@ export class McpService {
 
   /** Changes a settings file, once more from the start if something else wrote to it in between. */
   private async edit(place: McpPlace, file: string | null, change: (text: string | null) => string): Promise<void> {
-    const before = this.writes.get(place.key) ?? Promise.resolve();
+    const key = file === null ? place.key : `file:${file}`;
+    const before = this.writes.get(key) ?? Promise.resolve();
     const work = before.then(async () => {
       for (let attempt = 0; ; attempt++) {
         const text = await place.read(file);
@@ -267,7 +268,7 @@ export class McpService {
         }
       }
     });
-    this.writes.set(place.key, work.catch(() => undefined));
+    this.writes.set(key, work.catch(() => undefined));
     await work;
   }
 

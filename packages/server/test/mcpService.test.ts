@@ -64,6 +64,7 @@ function fakeMuse(files: Record<string, string>, over: Partial<McpDeps> = {}) {
       if ((files[file ?? "user"] ?? null) !== previous) {
         throw new McpFileChanged();
       }
+      await new Promise(setImmediate);
       files[file ?? "user"] = next;
     },
     login: () => {
@@ -73,7 +74,7 @@ function fakeMuse(files: Record<string, string>, over: Partial<McpDeps> = {}) {
     },
   };
   const service = new McpService({
-    place: async () => place,
+    place: async (_cwd, account) => ({ ...place, key: `local:${account ?? ""}` }),
     probe: async () => {
       throw new Error("no probe in this test");
     },
@@ -138,6 +139,12 @@ describe("changing Muse's MCP servers", () => {
     const muse = fakeMuse({ user: settings({}) });
     await Promise.all(["a", "b", "c"].map((name) => muse.service.add("", null, { ...npx, name }, null)));
     assert.deepEqual(Object.keys(muse.saved()).sort(), ["a", "b", "c"]);
+  });
+
+  it("does not lose a project's change made under another account at the same time", async () => {
+    const muse = fakeMuse({ user: settings({}), [PROJECT_FILE]: settings({ a: { command: "a" }, b: { command: "b" } }) });
+    await Promise.all([muse.service.setEnabled("/work/app", null, "a", false), muse.service.setEnabled("/work/app", "work", "b", false)]);
+    assert.deepEqual([muse.saved(PROJECT_FILE)["a"].enabled, muse.saved(PROJECT_FILE)["b"].enabled], [false, false]);
   });
 
   it("keeps arguments only of the server the form was opened on", async () => {
