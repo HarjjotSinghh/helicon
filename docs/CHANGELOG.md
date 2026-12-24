@@ -4,12 +4,12 @@
 
 ### Added
 
-- **MCP servers in Settings** ([#337](https://github.com/HarjjotSinghh/helicon/pull/337), closes [#331](https://github.com/HarjjotSinghh/helicon/issues/331)). See the MCP servers Muse Code uses and which ones need attention, turn them on or off, add, edit or remove them, and sign in to remote ones. Servers found in your other coding agents can be copied over with one click. Pick a project to manage the servers in its `.mcp.json` too. New threads use a change right away, and open threads get it once the turns running beside them finish. WSL and SSH projects show their own servers, but that part has only been tested with simulated hosts, so please report problems. Thanks [@orsimsek](https://github.com/orsimsek) for the idea.
+- **MCP servers in Settings** ([#337](https://github.com/HarjjotSinghh/helicon/pull/337), closes [#331](https://github.com/HarjjotSinghh/helicon/issues/331)). See the MCP servers Muse Code uses and which ones need attention, turn them on or off, add, edit or remove them, and sign in to remote ones. Servers found in your other coding agents can be copied over with one click. Pick a project to manage the servers in its `.mcp.json` too. New threads use a change right away, and open threads get it once the turns and background work running beside them finish. WSL and SSH projects show their own servers, but that part has only been tested with simulated hosts, so please report problems. Thanks [@orsimsek](https://github.com/orsimsek) for the idea.
 
 ### Changed
 
 - **Muse Code SDK 1.5.5** ([#336](https://github.com/HarjjotSinghh/helicon/pull/336), closes [#330](https://github.com/HarjjotSinghh/helicon/issues/330) and [#332](https://github.com/HarjjotSinghh/helicon/issues/332)), up from 1.5.1. Helicon is now tested against Muse Code 1.5.5.
-- **Faster file search in the Files panel** ([#334](https://github.com/HarjjotSinghh/helicon/pull/334)). The first search starts as soon as you type, and while it runs only your latest edit waits behind it. Helicon now keeps a short-lived list of the project's files, so most repeat searches only re-read the folders that changed. Projects with more than 50,000 files are still walked in full each time.
+- **Faster file search in the Files panel** ([#334](https://github.com/HarjjotSinghh/helicon/pull/334)). The first search starts as soon as you type, and while it runs only your latest edit waits behind it. Helicon now keeps a short-lived list of the project's files, so most repeat searches only re-read the folders that changed. Projects with more than 50,000 files still use the old search, which stops after about 20,000 files and folders and can miss some.
 
 ### Fixed
 
