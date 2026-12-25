@@ -11,6 +11,7 @@ import {
   deriveTitle,
   eventsFromHistory,
   frameAncestorsPolicy,
+  isAutoSlug,
   mergeSessionSkills,
   normalizeIso,
   parseSkillList,
@@ -3240,23 +3241,142 @@ describe("slash commands, skills and shell", () => {
     assert.equal(await titleOf(), "Tidy the API surface");
   });
 
-  it("prefers Muse's session name over the prompt-echo title during discovery", async () => {
+  it("uses the long title over an auto-generated Muse slug during discovery, while keeping chosen names", async () => {
     const connection = new FakeConnection();
     connection.replies.set("session/start", { session: { sessionId: "s1" } });
-    const { base } = await start(connection);
+    connection.replies.set("view/page", {
+      events: [{ method: "item/completed", params: { item: { itemId: "u1", kind: "userMessage", text: "fix the updater please" } } }],
+      nextCursor: null,
+    });
+    const calls: string[][] = [];
+    const exec: ExecFn = async (command, args) => {
+      calls.push([command, ...args]);
+      return {
+        stdout: JSON.stringify({ payload_type: "run.terminal.completed", payload: { kind: "run_terminal", terminal: "completed", text: "Generated replacement title" } }),
+        exitCode: 0,
+      };
+    };
+    const { base } = await start(connection, { exec });
+    await send(base, "/api/title-settings", { enabled: false }, "PATCH");
     await send(base, "/api/sessions", { cwd: "/work/proj" });
+    const longPrompt = "So far, I have been developing and working on my project Helicon on Windows only. It goes on and on.";
     connection.replies.set("session/list", {
       sessions: [
-        { sessionId: "s1", workspaceRoot: "/work/proj", name: "pebble-caliban", title: "So far, I have been developing and working on my project Helicon on Windows only. It goes on and on.", turnCount: 9 },
+        { sessionId: "s1", workspaceRoot: "/work/proj", name: "pebble-caliban", title: longPrompt, turnCount: 9 },
         { sessionId: "s2", workspaceRoot: "/work/proj", title: "``` Set up this Mac from my private repo", turnCount: 0 },
+        { sessionId: "s3", workspaceRoot: "/work/proj", name: "cedar-hamal", turnCount: 0 },
+        { sessionId: "s4", workspaceRoot: "/work/proj", name: "Wire up the updater", title: "fix the updater please", turnCount: 3 },
       ],
       nextCursor: null,
     });
     assert.equal((await send(base, "/api/discover", {})).status, 200);
     const sessions = (await get(base, "/api/sessions")).sessions;
     const byId = (id: string) => sessions.find((s: { sessionId: string }) => s.sessionId === id)?.title;
-    assert.equal(byId("s1"), "pebble-caliban");
+    assert.equal(byId("s1"), deriveTitle(longPrompt), "auto slug yields to the derived long title");
     assert.equal(byId("s2"), "Set up this Mac from my private repo");
+    assert.equal(byId("s3"), "cedar-hamal", "auto slug still shows when no long title exists");
+    assert.equal(byId("s4"), "Wire up the updater", "chosen name beats the long title");
+    assert.equal(calls.length, 0);
+  });
+
+  it("keeps a chosen Muse name without triggering a title call", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    connection.replies.set("view/page", {
+      events: [{ method: "item/completed", params: { item: { itemId: "u1", kind: "userMessage", text: "fix the updater please" } } }],
+      nextCursor: null,
+    });
+    connection.replies.set("session/list", {
+      sessions: [{ sessionId: "s1", workspaceRoot: "/work/proj", name: "Wire up the updater", title: "fix the updater please" }],
+      nextCursor: null,
+    });
+    const calls: string[][] = [];
+    const exec: ExecFn = async (command, args) => {
+      calls.push([command, ...args]);
+      return {
+        stdout: JSON.stringify({ payload_type: "run.terminal.completed", payload: { kind: "run_terminal", terminal: "completed", text: "Fix the updater" } }),
+        exitCode: 0,
+      };
+    };
+    const { base } = await start(connection, { exec });
+    await send(base, "/api/sessions", { cwd: "/work/proj" });
+    assert.equal((await send(base, "/api/discover", {})).status, 200);
+    await new Promise((r) => setTimeout(r, 50));
+    const title = (await get(base, "/api/sessions")).sessions.find((s: { sessionId: string }) => s.sessionId === "s1")?.title;
+    assert.equal(title, "Wire up the updater");
+    assert.equal(calls.length, 0, "a chosen Muse name must not trigger a title call");
+  });
+
+  it("does not upgrade or rename a slug-shaped Muse name like fix-login", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    connection.replies.set("view/page", {
+      events: [{ method: "item/completed", params: { item: { itemId: "u1", kind: "userMessage", text: "fix the login flow please" } } }],
+      nextCursor: null,
+    });
+    connection.replies.set("session/list", {
+      sessions: [{ sessionId: "s1", workspaceRoot: "/work/proj", name: "fix-login", title: "fix the login flow please" }],
+      nextCursor: null,
+    });
+    const calls: string[][] = [];
+    const exec: ExecFn = async (command, args) => {
+      calls.push([command, ...args]);
+      return {
+        stdout: JSON.stringify({ payload_type: "run.terminal.completed", payload: { kind: "run_terminal", terminal: "completed", text: "Fix the login flow" } }),
+        exitCode: 0,
+      };
+    };
+    const { base } = await start(connection, { exec });
+    await send(base, "/api/sessions", { cwd: "/work/proj" });
+    assert.equal((await send(base, "/api/discover", {})).status, 200);
+    await new Promise((r) => setTimeout(r, 50));
+    const title = (await get(base, "/api/sessions")).sessions.find((s: { sessionId: string }) => s.sessionId === "s1")?.title;
+    assert.equal(title, "fix the login flow please");
+    assert.equal(calls.length, 0, "a slug-shaped Muse name must not trigger a title call");
+    assert.equal(
+      connection.calls.filter((c) => c.method === "session/rename").length,
+      0,
+      "and must never rename the session in Muse",
+    );
+  });
+
+  it("picks up a later Muse rename after discovery replaced an auto slug", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    connection.replies.set("view/page", {
+      events: [{ method: "item/completed", params: { item: { itemId: "u1", kind: "userMessage", text: "fix the updater please" } } }],
+      nextCursor: null,
+    });
+    connection.replies.set("session/list", {
+      sessions: [{ sessionId: "s1", workspaceRoot: "/work/proj", name: "cedar-hamal", title: "fix the updater please" }],
+      nextCursor: null,
+    });
+    const calls: string[][] = [];
+    const exec: ExecFn = async (command, args) => {
+      calls.push([command, ...args]);
+      return {
+        stdout: JSON.stringify({ payload_type: "run.terminal.completed", payload: { kind: "run_terminal", terminal: "completed", text: "Fix the updater" } }),
+        exitCode: 0,
+      };
+    };
+    const { base } = await start(connection, { exec });
+    await send(base, "/api/sessions", { cwd: "/work/proj" });
+    const titleOf = async () => (await get(base, "/api/sessions")).sessions.find((s: { sessionId: string }) => s.sessionId === "s1")?.title;
+    assert.equal((await send(base, "/api/discover", {})).status, 200);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(await titleOf(), "fix the updater please", "auto slug yields to the long title without upgrading");
+    assert.equal(calls.length, 0);
+
+    // Renaming the thread in Muse later replaces it with the chosen name and spends no call.
+    connection.replies.set("session/list", {
+      sessions: [{ sessionId: "s1", workspaceRoot: "/work/proj", name: "Wire up the updater", title: "fix the updater please" }],
+      nextCursor: null,
+    });
+    assert.equal((await send(base, "/api/discover", {})).status, 200);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(await titleOf(), "Wire up the updater");
+    assert.equal(calls.length, 0);
+    assert.equal(connection.calls.filter((c) => c.method === "session/rename").length, 0);
   });
 
   it("never lets a discovery echo clobber a generated title", async () => {
@@ -3395,6 +3515,18 @@ describe("wire helpers", () => {
     assert.equal(deriveTitle("```python\nprint(1)"), "print(1)");
     assert.equal(deriveTitle("Use `helicon.db` here"), "Use `helicon.db` here");
     assert.equal(deriveTitle("```\n```"), null);
+  });
+
+  it("matches only two-word lowercase auto-generated slugs", () => {
+    assert.equal(isAutoSlug("cedar-hamal"), true);
+    assert.equal(isAutoSlug("pebble-caliban"), true);
+    assert.equal(isAutoSlug("Wire up the updater"), false);
+    assert.equal(isAutoSlug("fix-login-bug"), false);
+    assert.equal(isAutoSlug("pr-318"), false);
+    assert.equal(isAutoSlug("implementation-482731"), false);
+    assert.equal(isAutoSlug("Fix-login"), false);
+    assert.equal(isAutoSlug("updater"), false);
+    assert.equal(isAutoSlug("c-api"), false);
   });
 
   it("normalizes MSP timestamps", () => {
