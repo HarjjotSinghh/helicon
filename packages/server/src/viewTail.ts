@@ -137,6 +137,7 @@ interface Feed {
    */
   paged: string | null | undefined;
   seen: Set<string>;
+  oldestSeen: SetIterator<string> | null;
   /** When the session was last heard from or looked at; what the next look is timed from. */
   heardAt: number;
   /** When it last showed life: an event, a command, a load. Looks do not count. */
@@ -419,6 +420,7 @@ export class ViewTail {
       if (!busy && !feed.gap && now - feed.aliveAt > this.timing.idleFollowMs) {
         // Left alone, and by now no late twin of anything delivered is still on its way.
         feed.seen.clear();
+        feed.oldestSeen = null;
         continue;
       }
       const base = busy ? (feed.suspect ? this.timing.suspectQuietMs : this.timing.quietMs) : this.timing.idleMs;
@@ -451,6 +453,7 @@ export class ViewTail {
         cursor: null,
         paged: undefined,
         seen: new Set(),
+        oldestSeen: null,
         heardAt: this.now(),
         aliveAt: this.now(),
         settled: null,
@@ -479,7 +482,10 @@ export class ViewTail {
     }
     feed.seen.add(key);
     if (feed.seen.size > SEEN_LIMIT) {
-      const oldest = feed.seen.values().next();
+      // Set iterators visit later additions too. Resume at the next live key instead of
+      // scanning past the deleted entries from the start on every eviction.
+      feed.oldestSeen ??= feed.seen.values();
+      const oldest = feed.oldestSeen.next();
       if (!oldest.done) {
         feed.seen.delete(oldest.value);
       }

@@ -187,6 +187,35 @@ describe("ViewTail", () => {
     assert.deepEqual(h.delivered, [], "pushed events are passed on by the caller, not delivered twice");
   });
 
+  it("remembers the last 4096 distinct events in delivery order across repeated evictions", () => {
+    const h = harness();
+    for (let n = 1; n <= 12_288; n += 1) {
+      assert.equal(h.tail.heard(S, pushed(item(n))), true);
+      if (n >= 4096 && n % 1024 === 0) {
+        assert.equal(h.tail.heard(S, pushed(item(n - 4095))), false, "a duplicate does not refresh the oldest event");
+      }
+    }
+    assert.equal(h.tail.heard(S, pushed(item(8192))), true, "the event just outside the window is new again");
+    assert.equal(h.tail.heard(S, pushed(item(8193))), true, "accepting it evicted the next oldest event");
+    assert.equal(h.tail.heard(S, pushed(item(8195))), false, "the new oldest event is still remembered");
+  });
+
+  it("releases held pushes once when paging fails at the eviction boundary", async () => {
+    const h = harness();
+    for (let n = 1; n <= 4096; n += 1) {
+      h.tail.heard(S, pushed(item(n)));
+    }
+    h.state.refuse.add(`v:${S}:4096`);
+    h.tail.heard(S, ev("view/gap", "gap", { after: `v:${S}:4096` }));
+    assert.equal(h.tail.heard(S, pushed(item(4097))), false);
+    assert.equal(h.tail.heard(S, pushed(item(4097))), false);
+    await h.settle();
+    assert.deepEqual(h.cursors(), ["4097"]);
+    assert.equal(h.tail.stats()[S]?.failures, 1);
+    assert.equal(h.tail.heard(S, pushed(item(2))), false);
+    assert.equal(h.tail.heard(S, pushed(item(1))), true);
+  });
+
   it("discards the overlap between what was pushed and what a page returns", async () => {
     const h = harness();
     h.tail.anchor(S, null);
@@ -529,6 +558,19 @@ describe("ViewTail", () => {
       await h.advance(60_000);
     }
     // Nothing is held for a thread nobody is using; a twin this late is not one any more.
+    assert.equal(h.tail.heard(S, pushed(item(1))), true);
+  });
+
+  it("starts a fresh eviction order after an idle session wakes up", async () => {
+    const h = harness({ busy: false, turn: null });
+    for (let n = 1; n <= 4097; n += 1) {
+      h.tail.heard(S, pushed(item(n)));
+    }
+    await h.advance(TIMING.idleFollowMs + 1);
+    for (let n = 1; n <= 4097; n += 1) {
+      assert.equal(h.tail.heard(S, pushed(item(n))), true);
+    }
+    assert.equal(h.tail.heard(S, pushed(item(2))), false);
     assert.equal(h.tail.heard(S, pushed(item(1))), true);
   });
 
