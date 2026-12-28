@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseModelList } from "../src/client.js";
 import { applyEvents, emptyFold } from "../src/model/fold.js";
 import { formatElapsed, formatSpeed } from "../src/model/format.js";
-import { contextBreakdown, contextUsageOf, lastTurnSpeed, sessionUsage, streamingSpeed, turnSpeed, turnSpeeds } from "../src/model/usage.js";
+import { contextBreakdown, contextUsageOf, lastTurnSpeed, sessionUsage, streamingSpeed, turnCost, turnCosts, turnSpeed, turnSpeeds } from "../src/model/usage.js";
 import type { ModelOption, ViewEvent } from "../src/types.js";
 import { historyEvents, liveEvents, modelList } from "./fixtures/probe.js";
 
@@ -90,6 +90,51 @@ describe("context and session usage", () => {
     assert.equal(formatSpeed(42.4), "42 tok/s");
     assert.equal(formatSpeed(7.25), "7.3 tok/s");
     assert.deepEqual([formatElapsed(42_000), formatElapsed(7 * 60_000), formatElapsed(67 * 60_000)], ["42s", "7m", "1h 7m"]);
+  });
+
+  it("gives every turn the same speed and cost as asking for it alone, with calls out of order", () => {
+    const call = (cursor: string, turnId: string | undefined, modelId: string, outputTokens: number) =>
+      tokenUsage(cursor, { turnId, modelId, promptTokens: 1000, totalTokens: 1000 + outputTokens, durationMs: 2000, usage: { outputTokens, cachedTokens: 400 } });
+    const fold = applyEvents(emptyFold(), [
+      call("v:1", "t1", "priced", 100),
+      call("v:2", "t2", "free", 5),
+      call("v:3", undefined, "priced", 900),
+      call("v:4", "t1", "free", 300),
+      { method: "turn/started", params: { turnId: "t3" } },
+      call("v:5", "t3", "priced", 200),
+    ]);
+    const costs = turnCosts(fold, [PRICED]);
+    assert.deepEqual(Object.keys(costs), ["t1", "t2", "t3"], "a call outside any turn belongs to none");
+    for (const turnId of ["t1", "t2", "t3"]) {
+      assert.deepEqual(costs[turnId], turnCost(fold, turnId, [PRICED]));
+    }
+    // Only the first t1 call has a price: 600 fresh at $2, 400 cached at $0.50 and 100 out at $8, per million.
+    assert.equal(costs["t1"]?.cost.toFixed(4), "0.0022");
+    assert.equal(costs["t1"]?.complete, false);
+    assert.equal(costs["t1"]?.outputTokens, 400);
+    assert.equal(costs["t3"]?.complete, true);
+    // t2's only call is too small to measure, and t3 is still running.
+    assert.deepEqual(turnSpeeds(fold), { t1: turnSpeed(fold, "t1") });
+    assert.equal(turnSpeeds(fold)["t1"]?.tokensPerSecond, 100);
+  });
+
+  it("reads each model call a fixed number of times, however many turns a thread has", () => {
+    const readsPerCall = (turns: number, run: (fold: ReturnType<typeof emptyFold>) => unknown) => {
+      const events = Array.from({ length: turns }, (_, i) =>
+        tokenUsage(`v:${i}`, { turnId: `t${i}`, modelId: "priced", promptTokens: 100, totalTokens: 200, durationMs: 1000, usage: { outputTokens: 100 } }),
+      );
+      const fold = applyEvents(emptyFold(), events);
+      let reads = 0;
+      for (const call of Object.values(fold.meta.calls)) {
+        const { turnId } = call;
+        Object.defineProperty(call, "turnId", { get: () => ((reads += 1), turnId) });
+      }
+      assert.equal(Object.keys(run(fold) as object).length, turns);
+      return reads / turns;
+    };
+    for (const run of [turnSpeeds, (fold: ReturnType<typeof emptyFold>) => turnCosts(fold, [PRICED])]) {
+      assert.equal(readsPerCall(200, run), readsPerCall(10, run));
+    }
   });
 
   it("estimates live speed per burst of streamed text", () => {

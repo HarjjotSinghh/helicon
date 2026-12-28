@@ -140,6 +140,23 @@ export interface TurnSpeed {
   generationMs: number;
 }
 
+/** Each turn's model calls. Walking every call once per turn instead froze long threads while text streamed. */
+function callsByTurn(fold: ThreadFold): Map<string, CallUsage[]> {
+  const byTurn = new Map<string, CallUsage[]>();
+  for (const call of Object.values(fold.meta.calls)) {
+    if (!call.turnId) {
+      continue;
+    }
+    const calls = byTurn.get(call.turnId);
+    if (calls) {
+      calls.push(call);
+    } else {
+      byTurn.set(call.turnId, [call]);
+    }
+  }
+  return byTurn;
+}
+
 /**
  * A finished turn's output speed, measured the way opencode's gateway measures each model call:
  * output tokens (reasoning included, as Muse counts it) over the time the model spent producing
@@ -148,10 +165,14 @@ export interface TurnSpeed {
  * the turn's start to its first visible text, across calls and tool runs, not per call.
  */
 export function turnSpeed(fold: ThreadFold, turnId: string): TurnSpeed | null {
+  return speedOf(Object.values(fold.meta.calls).filter((call) => call.turnId === turnId));
+}
+
+function speedOf(calls: readonly CallUsage[]): TurnSpeed | null {
   let tokens = 0;
   let generation = 0;
-  for (const call of Object.values(fold.meta.calls)) {
-    if (call.turnId === turnId && call.outputTokens > MIN_SPEED_TOKENS && (call.durationMs ?? 0) > 0) {
+  for (const call of calls) {
+    if (call.outputTokens > MIN_SPEED_TOKENS && (call.durationMs ?? 0) > 0) {
       tokens += call.outputTokens;
       generation += call.durationMs ?? 0;
     }
@@ -165,9 +186,9 @@ export function turnSpeed(fold: ThreadFold, turnId: string): TurnSpeed | null {
 /** Every finished turn's speed, by turn id. */
 export function turnSpeeds(fold: ThreadFold): Record<string, TurnSpeed> {
   const speeds: Record<string, TurnSpeed> = {};
-  for (const turnId of new Set(Object.values(fold.meta.calls).map((call) => call.turnId))) {
-    if (turnId && turnId !== fold.activeTurnId) {
-      const speed = turnSpeed(fold, turnId);
+  for (const [turnId, calls] of callsByTurn(fold)) {
+    if (turnId !== fold.activeTurnId) {
+      const speed = speedOf(calls);
       if (speed) {
         speeds[turnId] = speed;
       }
@@ -207,19 +228,18 @@ export interface TurnCost {
 
 /** What one turn would have cost at API rates, from the calls it made. */
 export function turnCost(fold: ThreadFold, turnId: string, models: readonly ModelOption[]): TurnCost | null {
+  return costOf(Object.values(fold.meta.calls).filter((call) => call.turnId === turnId), models);
+}
+
+function costOf(calls: readonly CallUsage[], models: readonly ModelOption[]): TurnCost | null {
   let cost = 0;
   let priced = 0;
-  let calls = 0;
   let promptTokens = 0;
   let cachedTokens = 0;
   let outputTokens = 0;
   let reasoningTokens = 0;
   let currency: string | null = null;
-  for (const call of Object.values(fold.meta.calls)) {
-    if (call.turnId !== turnId) {
-      continue;
-    }
-    calls += 1;
+  for (const call of calls) {
     const cached = cacheReads(call);
     promptTokens += call.promptTokens;
     cachedTokens += cached;
@@ -232,20 +252,17 @@ export function turnCost(fold: ThreadFold, turnId: string, models: readonly Mode
       currency = currency ?? price.currency;
     }
   }
-  if (calls === 0) {
+  if (calls.length === 0) {
     return null;
   }
-  return { cost, currency, complete: priced === calls, promptTokens, cachedTokens, outputTokens, reasoningTokens };
+  return { cost, currency, complete: priced === calls.length, promptTokens, cachedTokens, outputTokens, reasoningTokens };
 }
 
 /** Every turn's cost, by turn id. */
 export function turnCosts(fold: ThreadFold, models: readonly ModelOption[]): Record<string, TurnCost> {
   const costs: Record<string, TurnCost> = {};
-  for (const turnId of new Set(Object.values(fold.meta.calls).map((call) => call.turnId))) {
-    if (!turnId) {
-      continue;
-    }
-    const cost = turnCost(fold, turnId, models);
+  for (const [turnId, calls] of callsByTurn(fold)) {
+    const cost = costOf(calls, models);
     if (cost) {
       costs[turnId] = cost;
     }
