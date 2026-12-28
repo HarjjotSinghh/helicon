@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.23.11
+
+### Changed
+
+- **Threads named by Muse show a readable title** ([#328](https://github.com/HarjjotSinghh/helicon/pull/328), closes [#318](https://github.com/HarjjotSinghh/helicon/issues/318)). Muse gives new threads two-word names like `cedar-hamal`. Helicon now shows the thread's longer title instead, when there is one, for threads you already have too. Names you set in Helicon stay. A two-word name you set in Muse, like `fix-login`, looks the same as an automatic one, so Helicon shows the longer title for it too. The name in Muse doesn't change. Thanks [@pkenell](https://github.com/pkenell).
+
+### Fixed
+
+- **Long threads stay smoother while a reply streams** ([#340](https://github.com/HarjjotSinghh/helicon/pull/340)). Helicon recalculated the speed of every turn again and again as text came in, which took about 0.2 seconds each time in a 300-turn thread. It now does it in one pass.
+
 ## 0.23.10
 
 ### Added

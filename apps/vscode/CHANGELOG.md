@@ -2,6 +2,10 @@
 
 The extension ships the same Helicon as the desktop app. Full notes for every version: [helicon.sh/changelog](https://helicon.sh/changelog).
 
+## 0.23.11
+
+- Threads named by Muse show their longer title instead of names like `cedar-hamal`, and long threads stay smoother while a reply streams (#328, #340).
+
 ## 0.23.10
 
 - Manage MCP servers in Settings, faster file search in the Files panel, failed messages keep what you typed since, and Muse Code SDK 1.5.5 (#334, #336, #337).
