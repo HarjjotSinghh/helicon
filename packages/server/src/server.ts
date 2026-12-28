@@ -516,6 +516,13 @@ export function safeFileName(raw: string | null): string {
 
 export { deriveTitle };
 
+const AUTO_SLUG_RE = /^[a-z]{2,}-[a-z]{2,}$/;
+
+/** True when a Muse session `name` matches its two-word auto-generated slug shape (e.g. `cedar-hamal`). */
+export function isAutoSlug(name: string): boolean {
+  return AUTO_SLUG_RE.test(name);
+}
+
 function errorInfo(error: unknown): { status: number; message: string; kind: string | null } {
   if (error instanceof HttpError) {
     return { status: error.status, message: error.message, kind: null };
@@ -3236,17 +3243,26 @@ export class HeliconServer {
       }
       const project = this.store.upsertProject(root);
       const existing = this.store.getSession(sessionId);
-      // Muse names its own sessions, and that name is what the user sees in the CLI, so it wins here too.
-      // Only a title the user typed in Helicon outranks it. MSP `title` is just the first-prompt echo,
-      // so it is only a fallback, sanitized like any other derived title.
+      // A session carries two names: the short `name` (what `/name` addresses) and the long `title`
+      // (first-prompt echo). A chosen short name wins over the echo, since it is what the user sees
+      // in the CLI; an auto-generated slug like `cedar-hamal` says nothing, so the long title shows
+      // instead when available. Only a title the user typed in Helicon outranks both.
       const keepOurs = existing?.titleSource === "user";
-      const mspName = keepOurs ? null : firstString(session, ["name"]);
+      const rawName = keepOurs ? null : firstString(session, ["name"]);
+      const mspName = rawName && !isAutoSlug(rawName) ? rawName : null;
       const mspTitle = keepOurs ? null : firstString(session, ["title"]);
       const echoTitle = mspName ? null : mspTitle ? deriveTitle(mspTitle) : null;
       // The echo is a fallback for threads seen here first, never an update: it must not clobber
       // a title a past upgrade wrote, or every discovery would revert it and spend another call.
-      const takeEcho = echoTitle !== null && (!existing || existing.titleSource === "placeholder" || existing.title === echoTitle);
-      const title = mspName ?? (takeEcho ? echoTitle : null);
+      // Replacing a stored copy of the same auto slug lets previously discovered threads migrate.
+      const takeEcho =
+        echoTitle !== null &&
+        (!existing ||
+          existing.titleSource === "placeholder" ||
+          existing.title === echoTitle ||
+          (rawName !== null && existing.title === rawName));
+      const fallbackSlug = !existing || existing.titleSource === "placeholder" ? rawName : null;
+      const title = mspName ?? (takeEcho ? echoTitle : fallbackSlug);
       const stored = this.store.recordSession({
         id: sessionId,
         projectId: project.id,
@@ -3277,8 +3293,8 @@ export class HeliconServer {
         this.wake(sessionId);
         current = this.store.getSession(sessionId) ?? stored;
       }
-      if (mspName) {
-        // A Muse-selected name is never upgraded, even if an echo here owed an attempt.
+      if (rawName) {
+        // Any Muse-reported name (including slug-shaped custom names like `fix-login`) stays untouched in Muse.
         this.titleUpgradePending.delete(sessionId);
       }
       // A stored echo still owes one LLM attempt; anything Muse named, the user typed, with a call
@@ -3286,7 +3302,7 @@ export class HeliconServer {
       const needsUpgrade =
         !this.titleUpgradeActive.has(sessionId) &&
         (stored.titleSource === "placeholder" ||
-          (stored.titleSource === "auto" && echoTitle !== null && stored.title === echoTitle));
+          (stored.titleSource === "auto" && !rawName && echoTitle !== null && stored.title === echoTitle));
       if (needsUpgrade && backfill < TITLE_BACKFILL_LIMIT) {
         backfill += 1;
         this.titleUpgradePending.add(sessionId);
