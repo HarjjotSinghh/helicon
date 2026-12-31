@@ -13,7 +13,7 @@ import {
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { AppleLogo, LinuxLogo, WindowsLogo } from "./os-logos";
-import { OPEN_VSX_URL, VSCODE_MARKETPLACE_URL, osesFor, type OsId } from "@/lib/site";
+import { OPEN_VSX_URL, VSCODE_MARKETPLACE_URL, REQUIREMENTS, osesFor, type OsId } from "@/lib/site";
 import { installerPath } from "@/lib/downloads";
 import { MAC_ARCHES, MAC_ARCH_LABEL } from "@/lib/mac-arch";
 import { useMacArch } from "@/lib/use-mac-arch";
@@ -27,17 +27,6 @@ const OS_ICONS: Record<OsId, typeof WindowsLogo> = {
   macos: AppleLogo,
   linux: LinuxLogo,
 };
-
-function requirements(version: string | null) {
-  return [
-    "Nothing to install for Node.js: the desktop app bundles its own.",
-    "The muse CLI installed and logged in.",
-    "A Meta sign-in or a Model API key for Muse Code, on one of its 4 subscription plans or pay-per-token billing.",
-    "Windows: install Muse Code for Windows from PowerShell, no WSL needed. Muse Code in WSL2 works too.",
-    "macOS builds are not notarized yet. On first launch, use System Settings > Privacy & Security > Open Anyway (macOS 15 or later).",
-    version ? `Linux: run from source at v${version}.` : "Linux: run from source; there is no packaged build yet.",
-  ];
-}
 
 const noop = () => () => {};
 
@@ -268,7 +257,7 @@ export function Install({ version, macChipDmgs = false }: { version: string | nu
             Requirements and caveats
           </h3>
           <ul className="mt-5 space-y-3.5">
-            {requirements(version).map((r) => (
+            {REQUIREMENTS.map((r) => (
               <li key={r} data-reveal="slide" className="flex gap-2.5 text-[15px] leading-relaxed text-muted">
                 <CheckCircle aria-hidden="true" weight="duotone" className="mt-0.5 size-[18px] shrink-0 text-accent-text" />
                 {r}
