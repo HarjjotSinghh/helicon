@@ -13,7 +13,8 @@ import {
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { AppleLogo, LinuxLogo, WindowsLogo } from "./os-logos";
-import { OPEN_VSX_URL, VSCODE_MARKETPLACE_URL, REQUIREMENTS, osesFor, type OsId } from "@/lib/site";
+import { OPEN_VSX_URL, VSCODE_MARKETPLACE_URL, osesFor, type OsId } from "@/lib/site";
+import { REQUIREMENTS } from "@/lib/copy";
 import { installerPath } from "@/lib/downloads";
 import { MAC_ARCHES, MAC_ARCH_LABEL } from "@/lib/mac-arch";
 import { useMacArch } from "@/lib/use-mac-arch";

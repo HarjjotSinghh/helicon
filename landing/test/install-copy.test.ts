@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { REQUIREMENTS, osesFor } from "@/lib/site";
+import { REQUIREMENTS } from "@/lib/copy";
+import { osesFor } from "@/lib/site";
 
 describe("install requirements", () => {
   it("names the Linux packages a release ships", () => {

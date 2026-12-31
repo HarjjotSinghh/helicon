@@ -187,16 +187,6 @@ export function osesFor(version: string | null): OsInfo[] {
   ];
 }
 
-/** The "Requirements and caveats" list in the home page install section. */
-export const REQUIREMENTS: string[] = [
-  "Nothing to install for Node.js: the desktop app bundles its own.",
-  "The muse CLI installed and logged in.",
-  "A Meta sign-in or a Model API key for Muse Code, on one of its 4 subscription plans or pay-per-token billing.",
-  "Windows: install Muse Code for Windows from PowerShell, no WSL needed. Muse Code in WSL2 works too.",
-  "macOS builds are not notarized yet. On first launch, use System Settings > Privacy & Security > Open Anyway (macOS 15 or later).",
-  "Linux: an x86_64 AppImage, or a .deb or .rpm package. The AppImage needs FUSE (libfuse2) on some distributions.",
-];
-
 export const FAQS: [string, string][] = [
   ["Is this official?", "No. Helicon is an unofficial community project, MIT licensed. It is not made, sponsored or endorsed by Meta. It is a client for the Muse Code CLI, and has nothing to do with the Muse assistant app for Mac. \"Muse\" and \"Muse Code\" are trademarks of Meta, used here only to say what Helicon works with."],
   ["Do I need a separate API key?", "No. Helicon uses your existing Muse Code subscription through the muse CLI. There is no second bill."],
