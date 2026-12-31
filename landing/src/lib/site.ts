@@ -187,7 +187,7 @@ export function osesFor(version: string | null): OsInfo[] {
   ];
 }
 
-/** The "What you need" list under the install steps on the home page. */
+/** The "Requirements and caveats" list in the home page install section. */
 export const REQUIREMENTS: string[] = [
   "Nothing to install for Node.js: the desktop app bundles its own.",
   "The muse CLI installed and logged in.",
