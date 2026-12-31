@@ -2091,7 +2091,8 @@ export class HeliconServer {
       findNative: () => null,
       ...(this.options.distro ? { distro: this.options.distro } : {}),
     });
-    this.wslCache = { at: Date.now(), value };
+    // A failed lookup must not hide a distro that becomes available on the next attempt.
+    this.wslCache = value.defaultDistro ? { at: Date.now(), value } : null;
     return value;
   }
 

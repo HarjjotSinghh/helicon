@@ -596,13 +596,18 @@ describe("HeliconServer", () => {
       assert.equal((await send(base, "/api/sessions", { cwd: "/home/dev/proj" })).status, 200, "installing it is noticed at once");
     });
 
-    it("says WSL is not available when it is not", async () => {
+    it("reports unavailable WSL and retries as soon as it comes back", async () => {
       const { base, probe, wsl } = await windows();
       wsl.installed = false;
       const refused = await send(base, "/api/sessions", { cwd: "/home/dev/proj" });
       assert.equal(refused.status, 503);
       assert.match(refused.json.error, /WSL is not available/);
       assert.equal(probe.targets.length, 0);
+
+      wsl.installed = true;
+      const retried = await send(base, "/api/sessions", { cwd: "/home/dev/proj" });
+      assert.equal(retried.status, 200, JSON.stringify(retried.json));
+      assert.equal(probe.targets[0]?.command, "wsl");
 
       const pinned = await windows({ distro: "Ubuntu" });
       pinned.wsl.installed = false;
